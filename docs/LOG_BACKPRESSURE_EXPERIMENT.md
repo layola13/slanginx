@@ -45,3 +45,63 @@ Before release: pass that check at one and multiple workers, verify ordinary
 new sessions can make progress alongside existing sessions, and repeat the
 saturated comparison (throughput, p99, socket timeouts, HTTP errors). Keep
 control, runtime-only, application-only, combined and native arms distinct.
+
+## SCI runtime follow-up: keep-alive correctness and fair admission
+
+Do not deploy the application-only result above as a fix for disconnected
+sessions. On the same control source the following independent SCI changes
+were measured:
+
+- [Fair admission of new and recycled clients](https://github.com/layola13/sci/commit/55dcb4d6428b6bb84519427eb4d0103fe0819290):
+  when both classes are ready, alternate first choice. A stale first choice
+  falls through. On 25 ongoing ordinary keep-alives plus 20 ordinary
+  new sessions, three paired p95 first-response delays were 373/276/65 ms
+  without the change, and 13.36/0.85/2.72 ms with it.
+- [Bind poll readiness to its actual pool entry](https://github.com/layola13/sci/commit/f5ab175a3a5f99f5e6d9129a5e33053d90632223):
+  re-check the identity and generation of the inspected connection under the
+  pool lock instead of applying an event to a potentially different entry
+  at the same list index. The real-log mixed GET/HEAD/404 test still dropped
+  normal connections with fairness alone. With both changes, six runs at
+  1/8/16 workers and 12–40 clients checked 17,440 HTTP responses plus
+  17,446 exact on-disk access records (one readiness request per run).
+
+With eight workers on both native and SLA servers, same loopback host, same
+file and rotated 3×6s wrk windows, these are the measured medians:
+
+| arm | req/s | p99 ms |
+|---|---:|---:|
+| adaptive app only | 79,450 | 513.6 |
+| plus fair admission | 82,371 | 32.2 |
+| plus pool identity | 81,899 | 9.32 |
+| nginx 1.26.3 | 257,577 | 1.03 |
+
+Zero socket and HTTP-status errors in this specific four-arm window. Earlier
+runs did have timeouts; no universal zero-error claim. First result from
+the combined arm was 56,845 req/s; the other two were above 81,000. The
+combined eight-worker comparison still fails the project's T50 throughput and
+latency gates. [Per-trial data](bench/merged-fair-admission.json) preserve
+the variation; do not compare absolute rates across environments.
+
+The late-client scenario can be repeated on each running local binary:
+
+    python3 scripts/bench/arrival_fairness.py --port 18090 --wrk /path/to/wrk
+
+For the same correctness gate, run tests/log_backpressure.py with 1, 8,
+and 16 workers. The benchmark client must not run during a compiler job or
+an instrumented pass.
+
+### Equal worker counts, longer paired windows
+
+With the same published combination, 2-second warm-up and 10-second measurement
+per arm, -t2 -c50, host and response unchanged:
+
+| workers both | slanginx req/s | nginx req/s | slanginx / nginx p99 ms |
+|---:|---:|---:|---:|
+| 8 | 84,296 | 256,137 | 3.75 / 0.698 |
+| 16 | 130,818 | 236,655 | 3.04 / 0.737 |
+
+Medians of three rounds; all 12 measured arms reported zero HTTP errors and
+zero socket errors/timeouts. At the application default of 16 workers, the
+three individual throughput ratios were 64.8%, 57.8%, 49.9%. The median
+throughput clears 50%; the three trials do **not** clear it unanimously, and
+none meets the 2× native p99 goal. This is a Linux cloud result, not WSL.

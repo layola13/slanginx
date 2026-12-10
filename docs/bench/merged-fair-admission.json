@@ -1,0 +1,422 @@
+{
+  "source": {
+    "slanginx": "f3ea4836633b9baf6f4ab18ce4dca45be7e2c9b7",
+    "SCI_before": "e47c12aad32a8b8ad5a2509fc52953998205a14b",
+    "SCI_admission": "55dcb4d6428b6bb84519427eb4d0103fe0819290",
+    "SCI_admission_and_pool": "f5ab175a3a5f99f5e6d9129a5e33053d90632223"
+  },
+  "ordinary_saturated": [
+    {
+      "r": 1,
+      "arm": "app+admission+pool-identity",
+      "rps": 56845.15,
+      "p99_ms": 10.35,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 341902
+    },
+    {
+      "r": 1,
+      "arm": "app+admission",
+      "rps": 71754.08,
+      "p99_ms": 15.93,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 430699
+    },
+    {
+      "r": 1,
+      "arm": "app-only",
+      "rps": 79450.39,
+      "p99_ms": 462.76,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 476834
+    },
+    {
+      "r": 1,
+      "arm": "native-nginx",
+      "rps": 261335.86,
+      "p99_ms": 1.48,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1568645
+    },
+    {
+      "r": 2,
+      "arm": "native-nginx",
+      "rps": 235928.69,
+      "p99_ms": 1.03,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1416048
+    },
+    {
+      "r": 2,
+      "arm": "app+admission+pool-identity",
+      "rps": 85500.58,
+      "p99_ms": 2.42,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 521543
+    },
+    {
+      "r": 2,
+      "arm": "app+admission",
+      "rps": 83306.36,
+      "p99_ms": 32.58,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 502119
+    },
+    {
+      "r": 2,
+      "arm": "app-only",
+      "rps": 85302.39,
+      "p99_ms": 730.8,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 514145
+    },
+    {
+      "r": 3,
+      "arm": "app-only",
+      "rps": 79418.91,
+      "p99_ms": 513.6,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 484449
+    },
+    {
+      "r": 3,
+      "arm": "native-nginx",
+      "rps": 257576.97,
+      "p99_ms": 0.742,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1571244
+    },
+    {
+      "r": 3,
+      "arm": "app+admission+pool-identity",
+      "rps": 81899.49,
+      "p99_ms": 9.32,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 491584
+    },
+    {
+      "r": 3,
+      "arm": "app+admission",
+      "rps": 82371.45,
+      "p99_ms": 32.2,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 494382
+    }
+  ],
+  "ordinary_session_arrival": [
+    {
+      "r": 1,
+      "arm": "app+admission",
+      "max_new_reply_ms": 15.491078000195557,
+      "p95_new_reply_ms": 13.36042900220491,
+      "p50_new_reply_ms": 13.048455499301781,
+      "checked_clients": 20
+    },
+    {
+      "r": 1,
+      "arm": "app-only",
+      "max_new_reply_ms": 372.67742399853887,
+      "p95_new_reply_ms": 372.53968700315454,
+      "p50_new_reply_ms": 351.90137500103447,
+      "checked_clients": 20
+    },
+    {
+      "r": 2,
+      "arm": "app-only",
+      "max_new_reply_ms": 276.1066919993027,
+      "p95_new_reply_ms": 276.0629969998263,
+      "p50_new_reply_ms": 275.4455739996047,
+      "checked_clients": 20
+    },
+    {
+      "r": 2,
+      "arm": "app+admission",
+      "max_new_reply_ms": 1.0809730010805652,
+      "p95_new_reply_ms": 0.8532110005035065,
+      "p50_new_reply_ms": 0.7629004994669231,
+      "checked_clients": 20
+    },
+    {
+      "r": 3,
+      "arm": "app+admission",
+      "max_new_reply_ms": 2.7290580001135822,
+      "p95_new_reply_ms": 2.7179910030099563,
+      "p50_new_reply_ms": 2.119262000633171,
+      "checked_clients": 20
+    },
+    {
+      "r": 3,
+      "arm": "app-only",
+      "max_new_reply_ms": 65.41365500015672,
+      "p95_new_reply_ms": 65.40072599818814,
+      "p50_new_reply_ms": 1.8894619988714112,
+      "checked_clients": 20
+    }
+  ],
+  "equal_workers_2s_warm_10s_measured": [
+    {
+      "r": 1,
+      "arm": "slanginx@8",
+      "rps": 86342.01,
+      "p99_ms": 3.75,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 863483
+    },
+    {
+      "r": 1,
+      "arm": "native-nginx@8",
+      "rps": 270995.71,
+      "p99_ms": 0.6980000000000001,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 2710698
+    },
+    {
+      "r": 1,
+      "arm": "slanginx@16",
+      "rps": 129868.52,
+      "p99_ms": 3.4,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1298937
+    },
+    {
+      "r": 1,
+      "arm": "native-nginx@16",
+      "rps": 200500.99,
+      "p99_ms": 0.737,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 2024423
+    },
+    {
+      "r": 2,
+      "arm": "native-nginx@16",
+      "rps": 236655.32,
+      "p99_ms": 0.8250000000000001,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 2390676
+    },
+    {
+      "r": 2,
+      "arm": "slanginx@8",
+      "rps": 84296.48,
+      "p99_ms": 3.59,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 851425
+    },
+    {
+      "r": 2,
+      "arm": "native-nginx@8",
+      "rps": 222281.75,
+      "p99_ms": 1.9,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 2245298
+    },
+    {
+      "r": 2,
+      "arm": "slanginx@16",
+      "rps": 136693.69,
+      "p99_ms": 2.11,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1367036
+    },
+    {
+      "r": 3,
+      "arm": "slanginx@16",
+      "rps": 130817.56,
+      "p99_ms": 3.04,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1321236
+    },
+    {
+      "r": 3,
+      "arm": "native-nginx@16",
+      "rps": 262086.76,
+      "p99_ms": 0.35000000000000003,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 2647326
+    },
+    {
+      "r": 3,
+      "arm": "slanginx@8",
+      "rps": 84060.36,
+      "p99_ms": 4.49,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 849034
+    },
+    {
+      "r": 3,
+      "arm": "native-nginx@8",
+      "rps": 256136.69,
+      "p99_ms": 0.397,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 2561580
+    }
+  ]
+}
