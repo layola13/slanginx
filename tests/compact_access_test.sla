@@ -21,3 +21,12 @@
     if (*a).status != 200 || (*a).body_bytes != 32 || (*a).path_len != 2 || (*a).path[1] != 97 { panic(911); };
     if (*b).status != 500 || (*b).body_bytes != 0 || (*b).path_len != 2 || (*b).path[1] != 98 { panic(912); };
 }
+
+@test "merged watchdog ignores idle snapshots and retains both real age limits"() {
+    if merged_overdue(9000, 0, 300) { panic(921); };
+    if merged_overdue(5, 6, 300) { panic(922); };
+    if merged_overdue(1299, 1000, 300) { panic(923); };
+    if !merged_overdue(1300, 1000, 300) { panic(924); };
+    if merged_overdue(2799, 1000, 1800) { panic(925); };
+    if !merged_overdue(2800, 1000, 1800) { panic(926); };
+}

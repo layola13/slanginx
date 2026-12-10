@@ -1253,8 +1253,9 @@ struct WorkerState {
     handle: u64,
     incarnation: u64,
     inc_served: u64,
-    in_flight: bool,
-    started: u64,
+    // 0 means idle; otherwise this single atomic value is the monotonic
+    // start second (encoded +1). Never sample busy and start separately.
+    active_since: AtomicUsize,
     req: ptr,
     trapped: bool,
     trap_code: i32,
@@ -1270,7 +1271,7 @@ fn worker_state_new(idx: u64) -> *WorkerState {
     let first = access_record_new();
     let ws = Box::into_raw(Box::new(WorkerState {
         idx: idx, active: false, handle: 0, incarnation: 0,
-        inc_served: 0, in_flight: false, started: 0, req: PTR_NULL(),
+        inc_served: 0, active_since: AtomicUsize::new(0), req: PTR_NULL(),
         trapped: false, trap_code: 0,
         scratch: Outcome {
             status: 0, body_bytes: 0,
@@ -1344,14 +1345,12 @@ fn merged_worker(job: *WorkerJob) {
         if ast == 0 {
             let slot: u64 = seq % LOG_QUEUE_CAP;
             (*ws).req = req;
-            (*ws).started = dict_now();
-            (*ws).in_flight = true;
+            (*ws).active_since.store(merged_now_second(), Ordering::Release);
             handle_request(req, &(*ctx).settings, &(*ctx).proxy, &(*ctx).zones, &(*ws).scratch);
             seal_access((*ws).records[slot], &(*ws).scratch, false);
             sa_http_server_req_free_v2(req);
             (*ws).req = PTR_NULL();
-            (*ws).in_flight = false;
-            (*ws).started = 0;
+            (*ws).active_since.store(0, Ordering::Release);
             // All fields are sealed before the consumer observes the sequence.
             (*ws).log_seq.store(seq + 1, Ordering::Release);
             served = served + 1;
@@ -1400,8 +1399,7 @@ fn worker_monitor(job: *MonitorJob) {
 fn spawn_worker(ctx: *ServerCtx, idx: u64) {
     let ws: *WorkerState = (*ctx).workers[idx];
     (*ws).inc_served = 0;
-    (*ws).in_flight = false;
-    (*ws).started = 0;
+    (*ws).active_since.store(0, Ordering::Release);
     (*ws).req = PTR_NULL();
     (*ws).trapped = false;
     (*ws).trap_code = 0;
@@ -1470,15 +1468,14 @@ fn handle_exit_report(ctx: *ServerCtx, payload: u64, traps: &TrapState) -> i32 {
     if low >= 2147483648 {
         (*ws).trapped = true;
         (*ws).trap_code = (low - 2147483648) as i32;
-        if (*ws).in_flight {
+        if (*ws).active_since.load(Ordering::Acquire) != 0 {
             // The worker reserved room before accepting this request.
             // Seal its diagnostic record before a new incarnation reuses
             // the scratch. Earlier records stay ahead of it in the ring.
             let seq: u64 = (*ws).log_seq.load(Ordering::Acquire);
             seal_access((*ws).records[seq % LOG_QUEUE_CAP], &(*ws).scratch, true);
             (*ws).log_seq.store(seq + 1, Ordering::Release);
-            (*ws).in_flight = false;
-            (*ws).started = 0;
+            (*ws).active_since.store(0, Ordering::Release);
             // The trapped request's handle is deliberately NOT
             // released: it belongs to a dead task's half-served
             // connection and stays out of the pool until the
@@ -1514,14 +1511,25 @@ fn handle_exit_report(ctx: *ServerCtx, payload: u64, traps: &TrapState) -> i32 {
 // reap. Bounds mirror the dispatch watchdog: the aggressive
 // bound applies when every worker is busy (no capacity is
 // being served anyway), the routine bound otherwise.
+fn merged_now_second() -> u64 {
+    return sa_time_instant_ns() / 1000000000 + 1;
+}
+
+fn merged_overdue(now: u64, started: u64, age_limit: u64) -> bool {
+    if started == 0 || now < started {
+        return false;
+    };
+    return now - started >= age_limit;
+}
+
 fn merged_watchdog_scan(ctx: *ServerCtx) -> i32 {
-    let now: u64 = dict_now();
+    let now: u64 = merged_now_second();
     let all_busy: bool = true;
     let i: u64 = 0;
     while i < (*ctx).worker_count {
         let ws: *WorkerState = (*ctx).workers[i];
         if (*ws).active {
-            if !(*ws).in_flight {
+            if (*ws).active_since.load(Ordering::Acquire) == 0 {
                 all_busy = false;
             };
         };
@@ -1535,8 +1543,11 @@ fn merged_watchdog_scan(ctx: *ServerCtx) -> i32 {
     while j < (*ctx).worker_count {
         let ws2: *WorkerState = (*ctx).workers[j];
         if (*ws2).active {
-            if (*ws2).in_flight {
-                if now >= (*ws2).started + age_limit {
+            let since: u64 = (*ws2).active_since.load(Ordering::Acquire);
+            if merged_overdue(now, since, age_limit) {
+                // A request may have completed after this observation.
+                // A new request cannot share a timestamp 300+ seconds old.
+                if (*ws2).active_since.load(Ordering::Acquire) == since {
                     println("slanginx: worker request in flight beyond the reap bound; failing loudly");
                     return 4;
                 };
