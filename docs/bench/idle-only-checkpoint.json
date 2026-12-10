@@ -1,0 +1,780 @@
+{
+  "measured_source_sha256": "174ba69ce1de5e7952ed34ad06729b60fe1dbb66e07b9a9b9e2147435659bc00",
+  "measured_elf_sha256": "ee4c548d729fb70ec7a11d66d36061af98dc1ee95f685383950cbe5087ee9028",
+  "sci": "75e091e2e3e48b58fc0cc7e4fd2ba816a0084205",
+  "native": "nginx 1.26.3",
+  "workload": "wrk 4.1.0 -t2 -c50 --latency; local 32-byte file, 1s warmup then 7s timed; 4 rotated rounds. Two other diagnostic arms were interleaved but are not part of this commit.",
+  "rows": [
+    {
+      "r": 1,
+      "arm": "share2guard@16",
+      "rps": 216512.12,
+      "p99_ms": 8.93,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1537311,
+      "warm_count": 240063,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.73314,
+      "server_lifetime_cpu_us_per_response": 28.543874277445266,
+      "peak_rss_kib": 15628
+    },
+    {
+      "r": 1,
+      "arm": "native@16",
+      "rps": 231398.31,
+      "p99_ms": 0.485,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1642996,
+      "warm_count": 205772,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 29.487830000000002,
+      "server_lifetime_cpu_us_per_response": 15.949989398345279,
+      "peak_rss_kib": 11544
+    },
+    {
+      "r": 2,
+      "arm": "native@16",
+      "rps": 231907.23,
+      "p99_ms": 0.47700000000000004,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1623544,
+      "warm_count": 223936,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 29.027500000000003,
+      "server_lifetime_cpu_us_per_response": 15.711942754454718,
+      "peak_rss_kib": 11552
+    },
+    {
+      "r": 2,
+      "arm": "share2guard@16",
+      "rps": 234144.43,
+      "p99_ms": 4.57,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1662543,
+      "warm_count": 244410,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.656130000000005,
+      "server_lifetime_cpu_us_per_response": 26.563911118942105,
+      "peak_rss_kib": 15500
+    },
+    {
+      "r": 3,
+      "arm": "native@16",
+      "rps": 226349.82,
+      "p99_ms": 0.528,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1584834,
+      "warm_count": 205925,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 29.055027000000003,
+      "server_lifetime_cpu_us_per_response": 16.224978905592547,
+      "peak_rss_kib": 11592
+    },
+    {
+      "r": 3,
+      "arm": "share2guard@16",
+      "rps": 245899.65,
+      "p99_ms": 4.4,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1722936,
+      "warm_count": 264673,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.13089600000001,
+      "server_lifetime_cpu_us_per_response": 25.22170909872113,
+      "peak_rss_kib": 15884
+    },
+    {
+      "r": 4,
+      "arm": "native@16",
+      "rps": 214921.81,
+      "p99_ms": 0.47900000000000004,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1526137,
+      "warm_count": 204291,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 30.585256,
+      "server_lifetime_cpu_us_per_response": 17.674965962178142,
+      "peak_rss_kib": 11624
+    },
+    {
+      "r": 4,
+      "arm": "share2guard@16",
+      "rps": 220555.08,
+      "p99_ms": 3.57,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1566026,
+      "warm_count": 265516,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.186916000000004,
+      "server_lifetime_cpu_us_per_response": 27.40145516728527,
+      "peak_rss_kib": 15748
+    }
+  ],
+  "all_original_arms": [
+    {
+      "r": 1,
+      "arm": "share2guard@16",
+      "rps": 216512.12,
+      "p99_ms": 8.93,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1537311,
+      "warm_count": 240063,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.73314,
+      "server_lifetime_cpu_us_per_response": 28.543874277445266,
+      "peak_rss_kib": 15628
+    },
+    {
+      "r": 1,
+      "arm": "turn8guard@16",
+      "rps": 214124.04,
+      "p99_ms": 2.06,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1520552,
+      "warm_count": 241041,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.692446,
+      "server_lifetime_cpu_us_per_response": 28.77648015177172,
+      "peak_rss_kib": 15628
+    },
+    {
+      "r": 1,
+      "arm": "yield16guard@16",
+      "rps": 209653.56,
+      "p99_ms": 2.75,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1467741,
+      "warm_count": 223603,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.016138000000005,
+      "server_lifetime_cpu_us_per_response": 29.571830449630593,
+      "peak_rss_kib": 15628
+    },
+    {
+      "r": 1,
+      "arm": "native@16",
+      "rps": 231398.31,
+      "p99_ms": 0.485,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1642996,
+      "warm_count": 205772,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 29.487830000000002,
+      "server_lifetime_cpu_us_per_response": 15.949989398345279,
+      "peak_rss_kib": 11544
+    },
+    {
+      "r": 2,
+      "arm": "native@16",
+      "rps": 231907.23,
+      "p99_ms": 0.47700000000000004,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1623544,
+      "warm_count": 223936,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 29.027500000000003,
+      "server_lifetime_cpu_us_per_response": 15.711942754454718,
+      "peak_rss_kib": 11552
+    },
+    {
+      "r": 2,
+      "arm": "share2guard@16",
+      "rps": 234144.43,
+      "p99_ms": 4.57,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1662543,
+      "warm_count": 244410,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.656130000000005,
+      "server_lifetime_cpu_us_per_response": 26.563911118942105,
+      "peak_rss_kib": 15500
+    },
+    {
+      "r": 2,
+      "arm": "turn8guard@16",
+      "rps": 223041.72,
+      "p99_ms": 3.04,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1584334,
+      "warm_count": 191860,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.231972,
+      "server_lifetime_cpu_us_per_response": 28.280678799725706,
+      "peak_rss_kib": 15756
+    },
+    {
+      "r": 2,
+      "arm": "yield16guard@16",
+      "rps": 211556.24,
+      "p99_ms": 4.91,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1502015,
+      "warm_count": 293326,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.656816,
+      "server_lifetime_cpu_us_per_response": 28.2157072110535,
+      "peak_rss_kib": 15628
+    },
+    {
+      "r": 3,
+      "arm": "yield16guard@16",
+      "rps": 228736.33,
+      "p99_ms": 4.19,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1623952,
+      "warm_count": 244227,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.578827999999994,
+      "server_lifetime_cpu_us_per_response": 27.07386604816776,
+      "peak_rss_kib": 15752
+    },
+    {
+      "r": 3,
+      "arm": "native@16",
+      "rps": 226349.82,
+      "p99_ms": 0.528,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1584834,
+      "warm_count": 205925,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 29.055027000000003,
+      "server_lifetime_cpu_us_per_response": 16.224978905592547,
+      "peak_rss_kib": 11592
+    },
+    {
+      "r": 3,
+      "arm": "share2guard@16",
+      "rps": 245899.65,
+      "p99_ms": 4.4,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1722936,
+      "warm_count": 264673,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.13089600000001,
+      "server_lifetime_cpu_us_per_response": 25.22170909872113,
+      "peak_rss_kib": 15884
+    },
+    {
+      "r": 3,
+      "arm": "turn8guard@16",
+      "rps": 205642.89,
+      "p99_ms": 1.43,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1460133,
+      "warm_count": 226412,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.802792,
+      "server_lifetime_cpu_us_per_response": 30.122405272317074,
+      "peak_rss_kib": 15500
+    },
+    {
+      "r": 4,
+      "arm": "turn8guard@16",
+      "rps": 212960.54,
+      "p99_ms": 2.31,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1512006,
+      "warm_count": 214623,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.9506,
+      "server_lifetime_cpu_us_per_response": 29.508713220964086,
+      "peak_rss_kib": 15628
+    },
+    {
+      "r": 4,
+      "arm": "yield16guard@16",
+      "rps": 211524.47,
+      "p99_ms": 3.15,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1501810,
+      "warm_count": 245732,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.902727,
+      "server_lifetime_cpu_us_per_response": 29.128185188109928,
+      "peak_rss_kib": 15756
+    },
+    {
+      "r": 4,
+      "arm": "native@16",
+      "rps": 214921.81,
+      "p99_ms": 0.47900000000000004,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1526137,
+      "warm_count": 204291,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 30.585256,
+      "server_lifetime_cpu_us_per_response": 17.674965962178142,
+      "peak_rss_kib": 11624
+    },
+    {
+      "r": 4,
+      "arm": "share2guard@16",
+      "rps": 220555.08,
+      "p99_ms": 3.57,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1566026,
+      "warm_count": 265516,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 50.186916000000004,
+      "server_lifetime_cpu_us_per_response": 27.40145516728527,
+      "peak_rss_kib": 15748
+    }
+  ],
+  "access_log_assertion": "6,000 distinct correct mixed GET/HEAD/404 replies and exactly 6,001 complete matching log records in a regular file (includes one readiness probe)."
+}

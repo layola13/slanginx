@@ -1261,6 +1261,7 @@ struct WorkerState {
     trap_code: i32,
     // The worker owns the handler scratch. N compact records are the
     // SPSC handoff, not N copies of a full proxy/file-handler scratch.
+    worker_listener: ptr,
     scratch: Outcome,
     records: [*CompactAccess; 32],
     log_seq: AtomicUsize,
@@ -1273,6 +1274,7 @@ fn worker_state_new(idx: u64) -> *WorkerState {
         idx: idx, active: false, handle: 0, incarnation: 0,
         inc_served: 0, active_since: AtomicUsize::new(0), req: PTR_NULL(),
         trapped: false, trap_code: 0,
+        worker_listener: PTR_NULL(),
         scratch: Outcome {
             status: 0, body_bytes: 0,
             method: [0u8; 16], method_len: 0,
@@ -1322,6 +1324,7 @@ fn merged_worker(job: *WorkerJob) {
     let ctx: *ServerCtx = (*job).ctx;
     let ws: *WorkerState = (*job).ws;
     let served: u64 = 0;
+    let empty: u64 = 0;
     (*ws).inc_served = 0;
     while served < WORKER_REQ_BUDGET {
         // Reserve one compact record before accepting. A full queue may
@@ -1341,8 +1344,13 @@ fn merged_worker(job: *WorkerJob) {
             }
         };
         let req: ptr = PTR_NULL();
-        let ast: u32 = sa_http_server_accept_v2((*ctx).srv, WORKER_ACCEPT_MS, &req);
+        let ast: u32 = sa_http_server_try_ready_v2((*ws).worker_listener, WORKER_ACCEPT_MS, &req);
+        if ast == 1 && (*ctx).worker_count > 1 {
+            let peer: *WorkerState = (*ctx).workers[1 - ((*ws).idx % 2)];
+            ast = sa_http_server_try_ready_v2((*peer).worker_listener, WORKER_ACCEPT_MS, &req);
+        };
         if ast == 0 {
+            empty = 0;
             let slot: u64 = seq % LOG_QUEUE_CAP;
             (*ws).req = req;
             (*ws).active_since.store(merged_now_second(), Ordering::Release);
@@ -1356,10 +1364,20 @@ fn merged_worker(job: *WorkerJob) {
             served = served + 1;
             (*ws).inc_served = served;
         } else {
-            // Slice expired (or the face reported an error):
-            // a 1 ms nap bounds any error spin; the event
-            // path never pays it.
-            sa_task_sleep_ms(1);
+            // Ready probes do not hold a carrier on an idle queue.
+            // Brief cooperative yields for newly active sessions, then a
+            // bounded sleep. Parser and post-read timeout policy is untouched.
+            if ast == 1 && empty < 4 {
+                empty = empty + 1;
+                sa_task_yield();
+            } else {
+                if ast == 1 && empty < 16 {
+                    empty = empty + 1;
+                    sa_task_sleep_ns(32000);
+                } else {
+                    sa_task_sleep_ms(1);
+                };
+            };
         };
     }
     let reclaimed = unsafe { Box::from_raw(job) };
@@ -1783,6 +1801,30 @@ fn main() -> i32 {
         si = si + 1;
     }
     if use_merged {
+        // Experiment based on the project's 603c22c listener-sharding
+        // branch. Two listener groups own separate keep-alive pools.
+        let ws0: *WorkerState = (*ctx).workers[0];
+        (*ws0).worker_listener = srv;
+        let i: u64 = 1;
+        while i < worker_count_v {
+            let ws: *WorkerState = (*ctx).workers[i];
+            if i < 2 {
+                let listener: ptr = PTR_NULL();
+                if sa_http_server_new_v2(&listener) != 0 {
+                    println("slanginx: worker listener group allocation failed");
+                    return 3;
+                };
+                if sa_http_server_start_v2(listener, host_ptr, s.host_len, s.port) != 0 {
+                    println("slanginx: worker listener group bind failed");
+                    return 3;
+                };
+                (*ws).worker_listener = listener;
+            } else {
+                let owner: *WorkerState = (*ctx).workers[i % 2];
+                (*ws).worker_listener = (*owner).worker_listener;
+            };
+            i = i + 1;
+        }
         println("slanginx: serve model merged (workers accept directly)");
         return serve_merged(ctx);
     };
