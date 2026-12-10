@@ -1186,6 +1186,9 @@ fn serve(ctx: *ServerCtx) -> i32 {
 // ----------------------------------------------------------------
 
 const WORKER_ACCEPT_MS: u32 = 50;
+// A busy log ring should not stall a ready HTTP worker for a full
+// supervisor tick. This is a scheduling interval, not a socket timeout.
+const LOG_BUSY_PARK_NS: u64 = 125000;
 const WORKER_REQ_BUDGET: u64 = 20000;
 const MAX_WORKERS: u64 = 64;
 
@@ -1334,7 +1337,7 @@ struct MonitorJob {
 // quad-buffered outcome slot and advances log_seq once the
 // slot is fully written; log_seq is the sole completion
 // signal (no per-request channel send -- memfix). The
-// supervisor sweeps the slots every 1 ms and is the only
+// supervisor sweeps the slots adaptively and is the only
 // access-log writer. A trap anywhere between accept and the
 // completion report still leaves a loggable in-flight request whose
 // outcome the supervisor reads from the current slot.
@@ -1357,8 +1360,16 @@ fn merged_worker(job: *WorkerJob) {
         // wait put a 2.5-5 ms slot band on the request path.)
         let seq: u64 = (*ws).log_seq;
         if seq >= 4 {
+            let short_waits: u64 = 0;
             while (*ws).log_done < seq - 3 {
-                sa_task_sleep_ms(1);
+                // Bounded quick retries for a healthy writer. A slow sink
+                // backs off to the original 1 ms park; never busy-spin.
+                if short_waits < 4 {
+                    sa_task_sleep_ns(LOG_BUSY_PARK_NS);
+                    short_waits = short_waits + 1;
+                } else {
+                    sa_task_sleep_ms(1);
+                };
             }
         };
         let req: ptr = PTR_NULL();
@@ -1389,8 +1400,8 @@ fn merged_worker(job: *WorkerJob) {
             // Completion signal (memfix): NO results.send
             // here -- the per-request channel send/recv leaked
             // ~4 KB per request. Advancing log_seq is the sole
-            // completion signal; the supervisor sweeps it every
-            // 1 ms (see drain_all_workers). The outcome slot is
+            // completion signal; the supervisor sweeps it regularly
+            // (see drain_all_workers). The outcome slot is
             // fully written before this line, and the worker
             // waits on log_done before reusing the slot, so the
             // supervisor can never read a partial or
@@ -1526,10 +1537,16 @@ fn drain_worker_logs(ctx: *ServerCtx, ws: *WorkerState) {
 // Sweep every worker's pending log records, in worker order.
 // (Cross-worker order was never guaranteed: the old channel
 // arrival order was equally arbitrary under concurrency.)
-fn drain_all_workers(ctx: *ServerCtx) {
+fn drain_all_workers(ctx: *ServerCtx) -> bool {
     let i: u64 = 0;
+    let busy: bool = false;
     while i < (*ctx).worker_count {
-        drain_worker_logs(ctx, (*ctx).workers[i]);
+        let ws: *WorkerState = (*ctx).workers[i];
+        let before: u64 = (*ws).log_done;
+        drain_worker_logs(ctx, ws);
+        if (*ws).log_done != before {
+            busy = true;
+        };
         i = i + 1;
     }
     // Batching (task 82, fix 4): flush the access-log buffer
@@ -1537,6 +1554,7 @@ fn drain_all_workers(ctx: *ServerCtx) {
     // to one sweep. A failed flush drops the buffered lines;
     // the next append re-attempts on the following sweep.
     access_log_flush(&(*ctx).sink);
+    return busy;
 }
 
 // Process one incarnation exit report: account traps against
@@ -1672,7 +1690,7 @@ fn select_exit_poll(ctx: *ServerCtx, out: &ExitBox) {
 }
 
 // One supervisor generation: spawn any missing workers, then
-// sweep log records every 1 ms and poll for incarnation-exit
+// sweep pending log records and poll for incarnation-exit
 // reports every ~100 ms (watchdog scans run every ~1 s),
 // and return 0 so serve_merged starts the next generation
 // on a fresh frame. Trap accounting state lives in the
@@ -1695,20 +1713,22 @@ fn serve_merged_generation(ctx: *ServerCtx, traps: &TrapState) -> i32 {
     // select_exit_poll resets every field on entry, so reuse
     // is safe.
     let db = ExitBox { payload: 0, kind: 0, closed: false };
-    // Shared-memory poll loop (memfix): completions no longer
-    // arrive on the results channel, so the supervisor sweeps
-    // the workers' log_seq/log_done every tick instead of
-    // blocking on select. The tick MUST be 1 ms: with only
-    // four outcome slots per worker, a 1 s tick would cap the
-    // whole server at ~64 req/s. Exit reports still arrive on
-    // the results channel (about one per incarnation) and are
-    // polled every ~100 ms; the watchdog runs every ~1 s.
-    let poll_count: u64 = 0;
+    // Log records still use the same single writer and per-worker order.
+    // Sweep more often only while workers are producing records. Keep the
+    // independent exit-report and watchdog deadlines on monotonic time,
+    // rather than making them run faster when logging is busy.
+    let exit_at: u64 = sa_time_instant_ns() + 100000000;
+    let scan_at: u64 = sa_time_instant_ns() + 1000000000;
     while events < GEN_EVENT_BUDGET {
-        drain_all_workers(ctx);
-        sa_task_sleep_ms(1);
-        poll_count = poll_count + 1;
-        if poll_count % 100 == 0 {
+        let busy: bool = drain_all_workers(ctx);
+        if busy {
+            sa_task_sleep_ns(LOG_BUSY_PARK_NS);
+        } else {
+            sa_task_sleep_ms(1);
+        };
+        let now_ns: u64 = sa_time_instant_ns();
+        if now_ns >= exit_at {
+            exit_at = now_ns + 100000000;
             // Drain any pending exit reports so one poll pays
             // for the whole batch.
             let polling: bool = true;
@@ -1728,7 +1748,8 @@ fn serve_merged_generation(ctx: *ServerCtx, traps: &TrapState) -> i32 {
                 };
             }
         };
-        if poll_count % 1000 == 0 {
+        if now_ns >= scan_at {
+            scan_at = now_ns + 1000000000;
             let rcw = merged_watchdog_scan(ctx);
             if rcw != 0 {
                 return rcw;
