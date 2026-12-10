@@ -27,7 +27,7 @@
 // and evaluates the predicate per request (denied -> 403 before
 // routing). Unit tests still pin the predicate itself.
 
-@import "sa_std/ip.sla"
+@import "sa_std/net/ip.sla"
 @import "sa_std/ptr.sa"
 @import "sa_std/string.sa"
 @import "webpath.sla"
