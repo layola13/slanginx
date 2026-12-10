@@ -241,7 +241,9 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     let peer_buf: [u8; 64] = [0u8; 64];
     let peer_ptr: ptr = PTR_BYTE_ADD(&peer_buf, 0);
     let peer_len: u64 = 0;
-    let peer_port: u16 = 0;
+    // The transport ABI writes a u32 output slot, even though TCP port
+    // numbers themselves fit in 16 bits.
+    let peer_port: u32 = 0;
     let peer_known: bool = false;
     if sa_http_server_req_peer_addr_v2(req, peer_ptr, 64, &peer_len, &peer_port) == 0 {
         peer_known = true;
