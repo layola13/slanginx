@@ -1192,6 +1192,59 @@ const LOG_BUSY_PARK_NS: u64 = 125000;
 const WORKER_REQ_BUDGET: u64 = 20000;
 const MAX_WORKERS: u64 = 64;
 
+const LOG_QUEUE_CAP: u64 = 32;
+
+struct CompactAccess {
+    status: u32, body_bytes: u64,
+    method: [u8; 16], method_len: u64,
+    path: [u8; 1024], path_len: u64,
+    ua: [u8; 256], ua_len: u64,
+    remote: [u8; 64], remote_len: u64,
+}
+
+fn access_record_new() -> *CompactAccess {
+    return Box::into_raw(Box::new(CompactAccess { status: 0, body_bytes: 0,
+        method: [0u8; 16], method_len: 0,
+        path: [0u8; 1024], path_len: 0,
+        ua: [0u8; 256], ua_len: 0,
+        remote: [0u8; 64], remote_len: 0,
+    }));
+}
+
+fn seal_access(rec: *CompactAccess, o: &Outcome, force500: bool) {
+    (*rec).status = o.status;
+    if force500 && o.status == 0 { (*rec).status = 500; };
+    (*rec).body_bytes = o.body_bytes;
+    let n_method: u64 = o.method_len;
+    if n_method > 16 { n_method = 16; };
+    let i_method: u64 = 0;
+    while i_method < n_method {
+        (*rec).method[i_method] = o.method[i_method]; i_method = i_method + 1;
+    }
+    (*rec).method_len = n_method;
+    let n_path: u64 = o.path_len;
+    if n_path > 1024 { n_path = 1024; };
+    let i_path: u64 = 0;
+    while i_path < n_path {
+        (*rec).path[i_path] = o.path[i_path]; i_path = i_path + 1;
+    }
+    (*rec).path_len = n_path;
+    let n_ua: u64 = o.ua_len;
+    if n_ua > 256 { n_ua = 256; };
+    let i_ua: u64 = 0;
+    while i_ua < n_ua {
+        (*rec).ua[i_ua] = o.ua[i_ua]; i_ua = i_ua + 1;
+    }
+    (*rec).ua_len = n_ua;
+    let n_remote: u64 = o.remote_len;
+    if n_remote > 64 { n_remote = 64; };
+    let i_remote: u64 = 0;
+    while i_remote < n_remote {
+        (*rec).remote[i_remote] = o.remote[i_remote]; i_remote = i_remote + 1;
+    }
+    (*rec).remote_len = n_remote;
+}
+
 struct WorkerState {
     idx: u64,
     active: bool,
@@ -1203,37 +1256,21 @@ struct WorkerState {
     req: ptr,
     trapped: bool,
     trap_code: i32,
-    // (b1-beta) quad-buffered outcome slots: the worker
-    // serves request seq into slot seq%4 and advances
-    // log_seq once the slot is fully written; log_seq is the
-    // sole completion signal -- completions no longer travel
-    // on the results channel (memfix: the per-request
-    // select/recv of completion records leaked ~4 KB each).
-    // The supervisor sweeps log_seq/log_done every 1 ms and
-    // appends the line from the slot, then advances log_done.
-    // log_seq/log_done live across incarnations so a late
-    // record can never be overwritten early.
-    // trap_line_pending marks a trapped in-flight
-    // request whose line the supervisor appends itself once
-    // earlier records have drained (log_done reaches log_seq).
-    outcome_a: Outcome,
-    outcome_b: Outcome,
-    outcome_c: Outcome,
-    outcome_d: Outcome,
-    cur_slot: u64,
-    log_seq: u64,
-    log_done: u64,
-    trap_line_pending: bool,
-    trap_seq: u64,
-    trap_slot: u64,
+    // The worker owns the handler scratch. N compact records are the
+    // SPSC handoff, not N copies of a full proxy/file-handler scratch.
+    scratch: Outcome,
+    records: [*CompactAccess; 32],
+    log_seq: AtomicUsize,
+    log_done: AtomicUsize,
 }
 
 fn worker_state_new(idx: u64) -> *WorkerState {
-    return Box::into_raw(Box::new(WorkerState {
+    let first = access_record_new();
+    let ws = Box::into_raw(Box::new(WorkerState {
         idx: idx, active: false, handle: 0, incarnation: 0,
         inc_served: 0, in_flight: false, started: 0, req: PTR_NULL(),
         trapped: false, trap_code: 0,
-        outcome_a: Outcome {
+        scratch: Outcome {
             status: 0, body_bytes: 0,
             method: [0u8; 16], method_len: 0,
             path: [0u8; 1024], path_len: 0,
@@ -1253,69 +1290,14 @@ fn worker_state_new(idx: u64) -> *WorkerState {
             pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
             chunk: [0u8; 4096],
         },
-        outcome_b: Outcome {
-            status: 0, body_bytes: 0,
-            method: [0u8; 16], method_len: 0,
-            path: [0u8; 1024], path_len: 0,
-            ua: [0u8; 256], ua_len: 0,
-            remote: [0u8; 64], remote_len: 0,
-            resbuf: ResolvedPath { bytes: [0u8; 1024], len: 0, ended_with_slash: false },
-            decbuf: DecodedPath { bytes: [0u8; 1024], len: 0 },
-            mimebuf: MimeType { bytes: [0u8; 40], len: 0 },
-            acl_oct: Ipv4Octets { a: 0, b: 0, c: 0, d: 0 },
-            acl_end: U64Box { value: 0 },
-            acl_pos: U64Box { value: 0 },
-            acl_v: U64Box { value: 0 },
-            cand: [0u8; 1400],
-            tbuf: TextBuf { bytes: [0u8; 1600], len: 0 },
-            px: proxy_scratch_new(),
-            pres: ProxyResult { status: 0, body_bytes: 0 },
-            pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
-            chunk: [0u8; 4096],
-        },
-        outcome_c: Outcome {
-            status: 0, body_bytes: 0,
-            method: [0u8; 16], method_len: 0,
-            path: [0u8; 1024], path_len: 0,
-            ua: [0u8; 256], ua_len: 0,
-            remote: [0u8; 64], remote_len: 0,
-            resbuf: ResolvedPath { bytes: [0u8; 1024], len: 0, ended_with_slash: false },
-            decbuf: DecodedPath { bytes: [0u8; 1024], len: 0 },
-            mimebuf: MimeType { bytes: [0u8; 40], len: 0 },
-            acl_oct: Ipv4Octets { a: 0, b: 0, c: 0, d: 0 },
-            acl_end: U64Box { value: 0 },
-            acl_pos: U64Box { value: 0 },
-            acl_v: U64Box { value: 0 },
-            cand: [0u8; 1400],
-            tbuf: TextBuf { bytes: [0u8; 1600], len: 0 },
-            px: proxy_scratch_new(),
-            pres: ProxyResult { status: 0, body_bytes: 0 },
-            pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
-            chunk: [0u8; 4096],
-        },
-        outcome_d: Outcome {
-            status: 0, body_bytes: 0,
-            method: [0u8; 16], method_len: 0,
-            path: [0u8; 1024], path_len: 0,
-            ua: [0u8; 256], ua_len: 0,
-            remote: [0u8; 64], remote_len: 0,
-            resbuf: ResolvedPath { bytes: [0u8; 1024], len: 0, ended_with_slash: false },
-            decbuf: DecodedPath { bytes: [0u8; 1024], len: 0 },
-            mimebuf: MimeType { bytes: [0u8; 40], len: 0 },
-            acl_oct: Ipv4Octets { a: 0, b: 0, c: 0, d: 0 },
-            acl_end: U64Box { value: 0 },
-            acl_pos: U64Box { value: 0 },
-            acl_v: U64Box { value: 0 },
-            cand: [0u8; 1400],
-            tbuf: TextBuf { bytes: [0u8; 1600], len: 0 },
-            px: proxy_scratch_new(),
-            pres: ProxyResult { status: 0, body_bytes: 0 },
-            pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
-            chunk: [0u8; 4096],
-        },
-        cur_slot: 0, log_seq: 0, log_done: 0,
-        trap_line_pending: false, trap_seq: 0, trap_slot: 0,
+        records: [first; 32], log_seq: AtomicUsize::new(0), log_done: AtomicUsize::new(0),
     }));
+    let i: u64 = 1;
+    while i < LOG_QUEUE_CAP {
+        (*ws).records[i] = access_record_new();
+        i = i + 1;
+    }
+    return ws;
 }
 
 struct WorkerJob {
@@ -1329,39 +1311,22 @@ struct MonitorJob {
     handle: u64,
 }
 
-// The merged-model worker: accept and serve on the shared
-// handle until the incarnation's request budget is spent,
-// then return (the monitor reports the exit and the
-// supervisor respawns a fresh incarnation). (b1-beta) lean
-// supervision logging: the worker serves into its
-// quad-buffered outcome slot and advances log_seq once the
-// slot is fully written; log_seq is the sole completion
-// signal (no per-request channel send -- memfix). The
-// supervisor sweeps the slots adaptively and is the only
-// access-log writer. A trap anywhere between accept and the
-// completion report still leaves a loggable in-flight request whose
-// outcome the supervisor reads from the current slot.
+// Each worker owns one large request scratch. After a completed request it
+// copies only the bounded access record into its SPSC queue and publishes
+// the sequence. No per-request heap/channel allocation. On a supervised
+// exit, the supervisor can seal the current scratch before respawning.
 fn merged_worker(job: *WorkerJob) {
     let ctx: *ServerCtx = (*job).ctx;
     let ws: *WorkerState = (*job).ws;
     let served: u64 = 0;
     (*ws).inc_served = 0;
     while served < WORKER_REQ_BUDGET {
-        // Slot discipline (D3, tail-fix batch): before reusing
-        // slot seq%4, the record for seq-4 must have been
-        // appended (log_done is written only by the supervisor;
-        // a stale read can only lengthen this wait, never
-        // corrupt a line). The wait now runs BEFORE the accept:
-        // a worker must never hold a claimed, parsed request
-        // hostage while the supervisor drains the log -- while
-        // it waits, the next request stays in the shared pool
-        // where another worker can take it. (Profiling: the
-        // append itself is ~11 us; the post-accept form of this
-        // wait put a 2.5-5 ms slot band on the request path.)
-        let seq: u64 = (*ws).log_seq;
-        if seq >= 4 {
+        // Reserve one compact record before accepting. A full queue may
+        // park its producer, but never while it holds a parsed request.
+        let seq: u64 = (*ws).log_seq.load(Ordering::Relaxed);
+        if seq >= LOG_QUEUE_CAP {
             let short_waits: u64 = 0;
-            while (*ws).log_done < seq - 3 {
+            while (*ws).log_done.load(Ordering::Acquire) <= seq - LOG_QUEUE_CAP {
                 // Bounded quick retries for a healthy writer. A slow sink
                 // backs off to the original 1 ms park; never busy-spin.
                 if short_waits < 4 {
@@ -1375,38 +1340,18 @@ fn merged_worker(job: *WorkerJob) {
         let req: ptr = PTR_NULL();
         let ast: u32 = sa_http_server_accept_v2((*ctx).srv, WORKER_ACCEPT_MS, &req);
         if ast == 0 {
-            let slot: u64 = seq % 4;
-            (*ws).cur_slot = slot;
+            let slot: u64 = seq % LOG_QUEUE_CAP;
             (*ws).req = req;
             (*ws).started = dict_now();
             (*ws).in_flight = true;
-            if slot == 0 {
-                handle_request(req, &(*ctx).settings, &(*ctx).proxy, &(*ctx).zones, &(*ws).outcome_a);
-            } else {
-                if slot == 1 {
-                    handle_request(req, &(*ctx).settings, &(*ctx).proxy, &(*ctx).zones, &(*ws).outcome_b);
-                } else {
-                    if slot == 2 {
-                        handle_request(req, &(*ctx).settings, &(*ctx).proxy, &(*ctx).zones, &(*ws).outcome_c);
-                    } else {
-                        handle_request(req, &(*ctx).settings, &(*ctx).proxy, &(*ctx).zones, &(*ws).outcome_d);
-                    };
-                };
-            };
+            handle_request(req, &(*ctx).settings, &(*ctx).proxy, &(*ctx).zones, &(*ws).scratch);
+            seal_access((*ws).records[slot], &(*ws).scratch, false);
             sa_http_server_req_free_v2(req);
             (*ws).req = PTR_NULL();
             (*ws).in_flight = false;
             (*ws).started = 0;
-            // Completion signal (memfix): NO results.send
-            // here -- the per-request channel send/recv leaked
-            // ~4 KB per request. Advancing log_seq is the sole
-            // completion signal; the supervisor sweeps it regularly
-            // (see drain_all_workers). The outcome slot is
-            // fully written before this line, and the worker
-            // waits on log_done before reusing the slot, so the
-            // supervisor can never read a partial or
-            // overwritten record.
-            (*ws).log_seq = seq + 1;
+            // All fields are sealed before the consumer observes the sequence.
+            (*ws).log_seq.store(seq + 1, Ordering::Release);
             served = served + 1;
             (*ws).inc_served = served;
         } else {
@@ -1467,71 +1412,23 @@ fn spawn_worker(ctx: *ServerCtx, idx: u64) {
     let mh = go worker_monitor(mjob);
 }
 
-// Append one access-log line from a worker outcome slot.
-// The supervisor is the only caller (single writer, no mutex).
-fn append_outcome_line(ctx: *ServerCtx, o: &Outcome, status: u32) {
-    access_log_append(&(*ctx).sink,
-                      PTR_BYTE_ADD(&o.remote, 0), o.remote_len,
-                      PTR_BYTE_ADD(&o.method, 0), o.method_len,
-                      PTR_BYTE_ADD(&o.path, 0), o.path_len,
-                      status, o.body_bytes,
-                      PTR_BYTE_ADD(&o.ua, 0), o.ua_len);
-}
-
-// Append the log line for one of a worker's four outcome
-// slots. force500 maps a still-zero status to 500 (a trapped
-// request whose handler died before setting a status).
-fn append_slot_line(ctx: *ServerCtx, ws: *WorkerState, slot: u64, force500: bool) {
-    if slot == 0 {
-        let status: u32 = (*ws).outcome_a.status;
-        if force500 && status == 0 {
-            status = 500;
-        };
-        append_outcome_line(ctx, &(*ws).outcome_a, status);
-    } else {
-        if slot == 1 {
-            let status: u32 = (*ws).outcome_b.status;
-            if force500 && status == 0 {
-                status = 500;
-            };
-            append_outcome_line(ctx, &(*ws).outcome_b, status);
-        } else {
-            if slot == 2 {
-                let status: u32 = (*ws).outcome_c.status;
-                if force500 && status == 0 {
-                    status = 500;
-                };
-                append_outcome_line(ctx, &(*ws).outcome_c, status);
-            } else {
-                let status: u32 = (*ws).outcome_d.status;
-                if force500 && status == 0 {
-                    status = 500;
-                };
-                append_outcome_line(ctx, &(*ws).outcome_d, status);
-            };
-        };
-    };
-}
-
-// Supervisor-side log drain (shared-memory poll, memfix):
-// sweep one worker's completed requests in log_done order
-// and append each line from its outcome slot. A pending
-// trapped line is appended as soon as every earlier record
-// has drained, in exactly its sequence position -- the same
-// order the old channel-driven handle_log_record produced.
-// A stale log_seq read only makes this round sweep fewer
-// records; the next round catches up.
+// The supervisor remains the only sink writer. Acquire matches the
+// worker's release after sealing; the release of log_done prevents the
+// producing worker from overwriting any field while it is read.
 fn drain_worker_logs(ctx: *ServerCtx, ws: *WorkerState) {
-    while (*ws).log_done < (*ws).log_seq {
-        if (*ws).trap_line_pending && (*ws).log_done == (*ws).trap_seq {
-            append_slot_line(ctx, ws, (*ws).trap_slot, true);
-            (*ws).log_done = (*ws).trap_seq + 1;
-            (*ws).trap_line_pending = false;
-        } else {
-            append_slot_line(ctx, ws, (*ws).log_done % 4, false);
-            (*ws).log_done = (*ws).log_done + 1;
-        };
+    let done: u64 = (*ws).log_done.load(Ordering::Relaxed);
+    let until: u64 = (*ws).log_seq.load(Ordering::Acquire);
+    while done < until {
+        let record: *CompactAccess = (*ws).records[done % LOG_QUEUE_CAP];
+        access_log_append(&(*ctx).sink,
+                          PTR_BYTE_ADD(&(*record).remote, 0), (*record).remote_len,
+                          PTR_BYTE_ADD(&(*record).method, 0), (*record).method_len,
+                          PTR_BYTE_ADD(&(*record).path, 0), (*record).path_len,
+                          (*record).status, (*record).body_bytes,
+                          PTR_BYTE_ADD(&(*record).ua, 0), (*record).ua_len);
+        done = done + 1;
     }
+    (*ws).log_done.store(done, Ordering::Release);
 }
 
 // Sweep every worker's pending log records, in worker order.
@@ -1542,15 +1439,15 @@ fn drain_all_workers(ctx: *ServerCtx) -> bool {
     let busy: bool = false;
     while i < (*ctx).worker_count {
         let ws: *WorkerState = (*ctx).workers[i];
-        let before: u64 = (*ws).log_done;
+        let before: u64 = (*ws).log_done.load(Ordering::Relaxed);
         drain_worker_logs(ctx, ws);
-        if (*ws).log_done != before {
+        if (*ws).log_done.load(Ordering::Relaxed) != before {
             busy = true;
         };
         i = i + 1;
     }
     // Batching (task 82, fix 4): flush the access-log buffer
-    // once per supervisor sweep (~1 ms), bounding log delay
+    // once per supervisor sweep (at most the idle 1 ms park), bounding log delay
     // to one sweep. A failed flush drops the buffered lines;
     // the next append re-attempts on the following sweep.
     access_log_flush(&(*ctx).sink);
@@ -1572,24 +1469,12 @@ fn handle_exit_report(ctx: *ServerCtx, payload: u64, traps: &TrapState) -> i32 {
         (*ws).trapped = true;
         (*ws).trap_code = (low - 2147483648) as i32;
         if (*ws).in_flight {
-            // The trapped request's line is owed by the
-            // supervisor itself. The worker is dead, so the
-            // sequence can be advanced here: the line is
-            // appended now if earlier records have drained
-            // (log_done == log_seq), else it stays pending
-            // until the log drain catches up (the slot is
-            // not reused before then: the next incarnation's
-            // wait keys on log_done). The trapped request
-            // handle is deliberately NOT released (see below).
-            if (*ws).log_done == (*ws).log_seq {
-                append_slot_line(ctx, ws, (*ws).cur_slot, true);
-                (*ws).log_done = (*ws).log_seq + 1;
-            } else {
-                (*ws).trap_line_pending = true;
-                (*ws).trap_seq = (*ws).log_seq;
-                (*ws).trap_slot = (*ws).cur_slot;
-            };
-            (*ws).log_seq = (*ws).log_seq + 1;
+            // The worker reserved room before accepting this request.
+            // Seal its diagnostic record before a new incarnation reuses
+            // the scratch. Earlier records stay ahead of it in the ring.
+            let seq: u64 = (*ws).log_seq.load(Ordering::Acquire);
+            seal_access((*ws).records[seq % LOG_QUEUE_CAP], &(*ws).scratch, true);
+            (*ws).log_seq.store(seq + 1, Ordering::Release);
             (*ws).in_flight = false;
             (*ws).started = 0;
             // The trapped request's handle is deliberately NOT

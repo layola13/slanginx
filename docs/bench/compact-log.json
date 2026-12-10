@@ -1,0 +1,485 @@
+{
+  "runtime": "f5ab175a3a5f99f5e6d9129a5e33053d90632223",
+  "control_app": "b7d2c9f37573fb9fe59176e90c830a1e9e0e5404",
+  "log_contract": "20 real records and 900 bytes byte-identical; 8 KiB buffers; nginx flush=1ms; User-Agent: sa-bench/1",
+  "wrk": "-t2 -c50; 32B; 1s warm, 7s measured; 3 rotated runs; same CPUs: servers 0-6, client 7-8; 16 workers per arm",
+  "rows": [
+    {
+      "r": 1,
+      "arm": "original-four-outcomes@16",
+      "rps": 114079.24,
+      "p99_ms": 7.97,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 810041,
+      "warm_count": 151380,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.56943,
+      "server_lifetime_cpu_us_per_response": 46.35787027743309,
+      "peak_rss_kib": 17464
+    },
+    {
+      "r": 1,
+      "arm": "compact-log-4@16",
+      "rps": 119324.34,
+      "p99_ms": 4.2,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 847175,
+      "warm_count": 151036,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.495188,
+      "server_lifetime_cpu_us_per_response": 44.57493255433971,
+      "peak_rss_kib": 11832
+    },
+    {
+      "r": 1,
+      "arm": "compact-log-16@16",
+      "rps": 137862.76,
+      "p99_ms": 1.43,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 965280,
+      "warm_count": 168913,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 43.870355,
+      "server_lifetime_cpu_us_per_response": 38.6797970010395,
+      "peak_rss_kib": 14076
+    },
+    {
+      "r": 1,
+      "arm": "compact-log-32@16",
+      "rps": 156633.26,
+      "p99_ms": 1.86,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1098259,
+      "warm_count": 141184,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ]
+    },
+    {
+      "r": 1,
+      "arm": "native@16",
+      "rps": 234334.03,
+      "p99_ms": 0.483,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1665340,
+      "warm_count": 208172,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 28.517038,
+      "server_lifetime_cpu_us_per_response": 15.22116645102887,
+      "peak_rss_kib": 11512
+    },
+    {
+      "r": 2,
+      "arm": "native@16",
+      "rps": 252900.82,
+      "p99_ms": 0.8270000000000001,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1770416,
+      "warm_count": 204913,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 30.020961,
+      "server_lifetime_cpu_us_per_response": 15.197954872327598,
+      "peak_rss_kib": 11520
+    },
+    {
+      "r": 2,
+      "arm": "original-four-outcomes@16",
+      "rps": 119731.3,
+      "p99_ms": 7.66,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 850140,
+      "warm_count": 129246,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.831279,
+      "server_lifetime_cpu_us_per_response": 45.774882426336504,
+      "peak_rss_kib": 17592
+    },
+    {
+      "r": 2,
+      "arm": "compact-log-4@16",
+      "rps": 126756.38,
+      "p99_ms": 12.26,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 900011,
+      "warm_count": 141336,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.519976,
+      "server_lifetime_cpu_us_per_response": 42.752296784837334,
+      "peak_rss_kib": 11900
+    },
+    {
+      "r": 2,
+      "arm": "compact-log-16@16",
+      "rps": 159264.66,
+      "p99_ms": 0.765,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1130864,
+      "warm_count": 145461,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.554974,
+      "server_lifetime_cpu_us_per_response": 34.90879987464008,
+      "peak_rss_kib": 14076
+    },
+    {
+      "r": 2,
+      "arm": "compact-log-32@16",
+      "rps": 146828.64,
+      "p99_ms": 1.39,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1042518,
+      "warm_count": 126194,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.365499,
+      "server_lifetime_cpu_us_per_response": 37.961019481275116,
+      "peak_rss_kib": 16696
+    },
+    {
+      "r": 3,
+      "arm": "compact-log-32@16",
+      "rps": 140681.38,
+      "p99_ms": 0.8230000000000001,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 998815,
+      "warm_count": 156230,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.902735,
+      "server_lifetime_cpu_us_per_response": 38.87531221727292,
+      "peak_rss_kib": 16508
+    },
+    {
+      "r": 3,
+      "arm": "native@16",
+      "rps": 243903.74,
+      "p99_ms": 0.41500000000000004,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1708725,
+      "warm_count": 245046,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 31.808083000000003,
+      "server_lifetime_cpu_us_per_response": 16.280353736440965,
+      "peak_rss_kib": 11568
+    },
+    {
+      "r": 3,
+      "arm": "original-four-outcomes@16",
+      "rps": 111016.11,
+      "p99_ms": 2.25,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 788246,
+      "warm_count": 129975,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 45.052897,
+      "server_lifetime_cpu_us_per_response": 49.06541780246803,
+      "peak_rss_kib": 17592
+    },
+    {
+      "r": 3,
+      "arm": "compact-log-4@16",
+      "rps": 118083.52,
+      "p99_ms": 10.01,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 838380,
+      "warm_count": 112907,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.046539,
+      "server_lifetime_cpu_us_per_response": 46.30205080065217,
+      "peak_rss_kib": 11704
+    },
+    {
+      "r": 3,
+      "arm": "compact-log-16@16",
+      "rps": 142104.07,
+      "p99_ms": 1.78,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1008971,
+      "warm_count": 163694,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.872159999999994,
+      "server_lifetime_cpu_us_per_response": 38.26511407776304,
+      "peak_rss_kib": 13820
+    }
+  ]
+}

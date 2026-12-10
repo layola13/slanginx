@@ -1,0 +1,23 @@
+// Positive state-only test: no trapping HTTP handler or malformed traffic.
+// A normal record and a supervisor-sealed in-flight record can coexist
+// before the request scratch is reused by a later incarnation.
+@import "src/main.sla"
+
+@test "compact access records preserve scratch snapshots and fallback status"() {
+    let ws = worker_state_new(0);
+    let a: *CompactAccess = (*ws).records[0];
+    let b: *CompactAccess = (*ws).records[1];
+    (*ws).scratch.status = 200;
+    (*ws).scratch.body_bytes = 32;
+    (*ws).scratch.path[0] = 47;
+    (*ws).scratch.path[1] = 97;
+    (*ws).scratch.path_len = 2;
+    seal_access(a, &(*ws).scratch, false);
+    (*ws).scratch.status = 0;
+    (*ws).scratch.body_bytes = 0;
+    (*ws).scratch.path[1] = 98;
+    seal_access(b, &(*ws).scratch, true);
+    (*ws).scratch.path[1] = 99;
+    if (*a).status != 200 || (*a).body_bytes != 32 || (*a).path_len != 2 || (*a).path[1] != 97 { panic(911); };
+    if (*b).status != 500 || (*b).body_bytes != 0 || (*b).path_len != 2 || (*b).path[1] != 98 { panic(912); };
+}

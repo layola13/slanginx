@@ -105,3 +105,33 @@ zero socket errors/timeouts. At the application default of 16 workers, the
 three individual throughput ratios were 64.8%, 57.8%, 49.9%. The median
 throughput clears 50%; the three trials do **not** clear it unanimously, and
 none meets the 2× native p99 goal. This is a Linux cloud result, not WSL.
+
+### Bounded log-only queue
+
+Even after adaptive waits, an instrumented eight-worker run on the fixed
+runtime attributed median 58 of 99 µs/worker-request to waiting for log
+space, 16 to admission, 22 to handling, and 2 to recycling. Enlarging a
+whole-handler scratch ring is neither necessary nor assumed to help. The
+new single-producer/single-consumer handoff keeps one handler scratch per
+worker and copies only the bounded method, path, peer, user agent, status,
+and byte count to compact records. The release/acquire publication protects
+complete lines across normal worker incarnation changes. No logging is
+turned off, and the only writer remains the supervisor.
+
+Default 16-workers: the old four whole outcomes, four compact records, and
+16/32 compact records were directly compared against native nginx. Median
+req/s / p99 ms: old 114,079 / 7.66; compact-4 119,324 / 10.01;
+compact-16 142,104 / 1.43; compact-32 146,829 / 1.39;
+native 243,904 / 0.483. All 15 arms reported zero HTTP/socket errors. The
+16-to-32 difference is small and noisy; the supported finding is the gain
+over four slots on this tree. At 32 slots the measured process RSS remained
+below the original four full outcomes where both readings were available.
+[Full trial data](bench/compact-log.json) include per-arm variability.
+
+Unlike the earlier diagnostic window, this one used the same access-record
+format and 8 KiB buffering on the native side. Before timing, both servers
+produced the same 20 lines (900 bytes) in real files. The retained object
+code also passed a state-only supervised-exit snapshot test, a 21,000
+request single-worker run crossing the 20,000-request incarnation boundary,
+and a 5,120-request/16-worker run: every HTTP response and every real
+access record matched. Native throughput **and** p99 parity remain open.
