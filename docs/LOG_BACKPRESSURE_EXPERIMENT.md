@@ -135,3 +135,42 @@ code also passed a state-only supervised-exit snapshot test, a 21,000
 request single-worker run crossing the 20,000-request incarnation boundary,
 and a 5,120-request/16-worker run: every HTTP response and every real
 access record matched. Native throughput **and** p99 parity remain open.
+
+## Listener-group handoff and the remaining latency gap
+
+A pooled keep-alive connection is visible only to workers that service its
+listener. To distinguish admission from general CPU cost, 16 workers were
+split over **two** listener/connection pools. Two experimental arms used the
+same ready-only probe and normal header/read deadlines, same binary runtime,
+and same matched workload as above. The only difference between **own2**
+and **steal2** was whether a worker got to probe the other pool when its own
+had no ready request.
+
+| arm | throughput, three windows (kreq/s) | wrk p99, same order (ms) |
+| --- | --- | --- |
+| fixed own group (own2) | 228 / 191 / 207 | 28.29 / 71.15 / 42.78 |
+| work can move (steal2) | 234 / 219 / 236 | 4.33 / 3.31 / 5.12 |
+| native nginx | 234 / 248 / 225 | 1.34 / 0.487 / 0.424 |
+
+All 12 arms (including the blocking two-group control) had zero HTTP and
+socket errors. Both exploratory programs separately completed 6,000 mixed
+GET/HEAD/404 requests and exactly 6,001 correct lines in a regular log
+(including the readiness check). This isolates one cause of long tails, not
+all of them. The data do **not** establish nginx parity. A ready-only API
+requires equivalent accept accounting before a release comparison: these
+first arms do not update the existing aggregate accept counter. The current
+production branch does not switch to the exploratory listener topology.
+
+A separate two-thread client held 50 valid sessions open and checked every
+32-byte body. Even allowing all 50 connections to finish a first exchange
+before timing, one-private-listener-per-worker showed hundreds of steady
+state (>100 ms) gaps in both uncontaminated rounds. The lag is not confined
+to the initial SYN/accept. This client reports observed intervals; its
+percentiles should not be mixed with wrk's corrected histogram.
+
+**Rejected change:** removing the second zero-time readiness poll after a
+generation-checked claim looked favorable in two short runs. Four rotated
+runs with the false-watchdog-exit fixed contradicted it: median 139,431
+vs 163,400 req/s with the poll; median p99 2.45 vs 1.12 ms. No errors; the
+removal was not integrated. A failed control was discarded, never scored.
+[Per-round evidence and controls](bench/nginx-scheduler-diagnosis.json).
