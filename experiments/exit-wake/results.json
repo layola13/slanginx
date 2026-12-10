@@ -1,0 +1,890 @@
+{
+  "workload": "3 rotated 6s rounds, 1s warmup, 32 B valid static response, wrk -t2 -c50, matching 4/16 workers, same CPUs, real access file with equivalent buffered format. Extra completed access log lines at client cutoff may reflect requests still in flight.",
+  "rows": [
+    {
+      "r": 1,
+      "arm": "share2guard@4",
+      "rps": 149900.07,
+      "p99_ms": 30.81,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 900343,
+      "warm_count": 169134,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 22.896749,
+      "server_lifetime_cpu_us_per_response": 21.409295384566477,
+      "peak_rss_kib": 14988,
+      "real_log_bytes": 48130343,
+      "log_lines": 1069563,
+      "exact_benchmark_lines": 1069562,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 85
+    },
+    {
+      "r": 1,
+      "arm": "exitshare@4",
+      "rps": 154655.99,
+      "p99_ms": 2.92,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 928311,
+      "warm_count": 184372,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 24.693433999999996,
+      "server_lifetime_cpu_us_per_response": 22.19269459495651,
+      "peak_rss_kib": 23920,
+      "real_log_bytes": 50074568,
+      "log_lines": 1112768,
+      "exact_benchmark_lines": 1112767,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 84
+    },
+    {
+      "r": 1,
+      "arm": "stagger@4",
+      "rps": 153275.42,
+      "p99_ms": 9.2,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 934939,
+      "warm_count": 176066,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 22.332683000000003,
+      "server_lifetime_cpu_us_per_response": 20.101334377433048,
+      "peak_rss_kib": 15484,
+      "real_log_bytes": 49999238,
+      "log_lines": 1111094,
+      "exact_benchmark_lines": 1111093,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 88
+    },
+    {
+      "r": 1,
+      "arm": "native@4",
+      "rps": 237730.99,
+      "p99_ms": 1.17,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1426559,
+      "warm_count": 266649,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 24.579648,
+      "server_lifetime_cpu_us_per_response": 14.51661461556997,
+      "peak_rss_kib": 15488,
+      "real_log_bytes": 76197383,
+      "log_lines": 1693275,
+      "exact_benchmark_lines": 1693274,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 66
+    },
+    {
+      "r": 1,
+      "arm": "share2guard@16",
+      "rps": 208126.23,
+      "p99_ms": 3.63,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1253988,
+      "warm_count": 203657,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 43.243564,
+      "server_lifetime_cpu_us_per_response": 29.666732297644486,
+      "peak_rss_kib": 35852,
+      "real_log_bytes": 65596823,
+      "log_lines": 1457707,
+      "exact_benchmark_lines": 1457706,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 61
+    },
+    {
+      "r": 1,
+      "arm": "exitshare@16",
+      "rps": 237191.71,
+      "p99_ms": 4.03,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1447076,
+      "warm_count": 260092,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 43.963865,
+      "server_lifetime_cpu_us_per_response": 25.752512347935294,
+      "peak_rss_kib": 15628,
+      "real_log_bytes": 76825223,
+      "log_lines": 1707227,
+      "exact_benchmark_lines": 1707226,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 58
+    },
+    {
+      "r": 1,
+      "arm": "stagger@16",
+      "rps": 202547.57,
+      "p99_ms": 3.97,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1215393,
+      "warm_count": 220431,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 43.935294,
+      "server_lifetime_cpu_us_per_response": 30.599358974358974,
+      "peak_rss_kib": 35864,
+      "real_log_bytes": 64615733,
+      "log_lines": 1435905,
+      "exact_benchmark_lines": 1435904,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 80
+    },
+    {
+      "r": 1,
+      "arm": "native@16",
+      "rps": 235041.23,
+      "p99_ms": 0.47400000000000003,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1433744,
+      "warm_count": 207777,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 28.02981,
+      "server_lifetime_cpu_us_per_response": 17.075511065651916,
+      "peak_rss_kib": 23708,
+      "real_log_bytes": 73871063,
+      "log_lines": 1641579,
+      "exact_benchmark_lines": 1641578,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 57
+    },
+    {
+      "r": 2,
+      "arm": "native@16",
+      "rps": 220580.01,
+      "p99_ms": 0.388,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1324313,
+      "warm_count": 200754,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 27.461498,
+      "server_lifetime_cpu_us_per_response": 18.006748555965082,
+      "peak_rss_kib": 22132,
+      "real_log_bytes": 68629958,
+      "log_lines": 1525110,
+      "exact_benchmark_lines": 1525109,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 42
+    },
+    {
+      "r": 2,
+      "arm": "share2guard@4",
+      "rps": 153345.11,
+      "p99_ms": 32.66,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 935503,
+      "warm_count": 152143,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 24.449001,
+      "server_lifetime_cpu_us_per_response": 22.47882215353157,
+      "peak_rss_kib": 21124,
+      "real_log_bytes": 48948353,
+      "log_lines": 1087741,
+      "exact_benchmark_lines": 1087740,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 94
+    },
+    {
+      "r": 2,
+      "arm": "exitshare@4",
+      "rps": 157229.01,
+      "p99_ms": 1.84,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 943419,
+      "warm_count": 158760,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 24.316663000000002,
+      "server_lifetime_cpu_us_per_response": 22.062353755605944,
+      "peak_rss_kib": 15552,
+      "real_log_bytes": 49601528,
+      "log_lines": 1102256,
+      "exact_benchmark_lines": 1102255,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 76
+    },
+    {
+      "r": 2,
+      "arm": "stagger@4",
+      "rps": 146382.33,
+      "p99_ms": 6.76,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 892912,
+      "warm_count": 146040,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "real_log_bytes": 46756583,
+      "log_lines": 1039035,
+      "exact_benchmark_lines": 1039034,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 82
+    },
+    {
+      "r": 2,
+      "arm": "native@4",
+      "rps": 260771.71,
+      "p99_ms": 1.6,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1590473,
+      "warm_count": 279801,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 25.728344,
+      "server_lifetime_cpu_us_per_response": 13.756457075273463,
+      "peak_rss_kib": 23756,
+      "real_log_bytes": 84165083,
+      "log_lines": 1870335,
+      "exact_benchmark_lines": 1870334,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 60
+    },
+    {
+      "r": 2,
+      "arm": "share2guard@16",
+      "rps": 216039.82,
+      "p99_ms": 4.68,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1317731,
+      "warm_count": 266221,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.247943,
+      "server_lifetime_cpu_us_per_response": 27.9351539693122,
+      "peak_rss_kib": 15628,
+      "real_log_bytes": 71280188,
+      "log_lines": 1584004,
+      "exact_benchmark_lines": 1584003,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 51
+    },
+    {
+      "r": 2,
+      "arm": "exitshare@16",
+      "rps": 246151.87,
+      "p99_ms": 4.0,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1502337,
+      "warm_count": 236837,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.178536,
+      "server_lifetime_cpu_us_per_response": 25.40202187935192,
+      "peak_rss_kib": 19644,
+      "real_log_bytes": 78265358,
+      "log_lines": 1739230,
+      "exact_benchmark_lines": 1739229,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 55
+    },
+    {
+      "r": 2,
+      "arm": "stagger@16",
+      "rps": 204634.21,
+      "p99_ms": 4.77,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1248239,
+      "warm_count": 237607,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.071497,
+      "server_lifetime_cpu_us_per_response": 29.660878045234835,
+      "peak_rss_kib": 18256,
+      "real_log_bytes": 66866813,
+      "log_lines": 1485929,
+      "exact_benchmark_lines": 1485928,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 82
+    },
+    {
+      "r": 3,
+      "arm": "stagger@16",
+      "rps": 220213.98,
+      "p99_ms": 4.48,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1322865,
+      "warm_count": 262541,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 42.565118,
+      "server_lifetime_cpu_us_per_response": 26.848086862292686,
+      "peak_rss_kib": 27496,
+      "real_log_bytes": 71347058,
+      "log_lines": 1585490,
+      "exact_benchmark_lines": 1585489,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 83
+    },
+    {
+      "r": 3,
+      "arm": "native@16",
+      "rps": 230413.35,
+      "p99_ms": 0.484,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1405759,
+      "warm_count": 211670,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 27.520179000000002,
+      "server_lifetime_cpu_us_per_response": 17.014767881619534,
+      "peak_rss_kib": 15572,
+      "real_log_bytes": 72786968,
+      "log_lines": 1617488,
+      "exact_benchmark_lines": 1617487,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 58
+    },
+    {
+      "r": 3,
+      "arm": "share2guard@4",
+      "rps": 146810.61,
+      "p99_ms": 42.99,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 880914,
+      "warm_count": 179380,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 22.477879,
+      "server_lifetime_cpu_us_per_response": 21.19966631896436,
+      "peak_rss_kib": 15576,
+      "real_log_bytes": 47717378,
+      "log_lines": 1060386,
+      "exact_benchmark_lines": 1060385,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 91
+    },
+    {
+      "r": 3,
+      "arm": "exitshare@4",
+      "rps": 156929.57,
+      "p99_ms": 0.9,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 941719,
+      "warm_count": 170086,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 25.339159,
+      "server_lifetime_cpu_us_per_response": 22.791010114183692,
+      "peak_rss_kib": 23792,
+      "real_log_bytes": 50034878,
+      "log_lines": 1111886,
+      "exact_benchmark_lines": 1111885,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 80
+    },
+    {
+      "r": 3,
+      "arm": "stagger@4",
+      "rps": 163031.12,
+      "p99_ms": 27.26,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 978242,
+      "warm_count": 155640,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 23.088042,
+      "server_lifetime_cpu_us_per_response": 20.36194418819595,
+      "peak_rss_kib": 15600,
+      "real_log_bytes": 51028478,
+      "log_lines": 1133966,
+      "exact_benchmark_lines": 1133965,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 83
+    },
+    {
+      "r": 3,
+      "arm": "native@4",
+      "rps": 275002.29,
+      "p99_ms": 2.6,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1650231,
+      "warm_count": 288049,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 26.543632,
+      "server_lifetime_cpu_us_per_response": 13.694425985925665,
+      "peak_rss_kib": 20384,
+      "real_log_bytes": 87225803,
+      "log_lines": 1938351,
+      "exact_benchmark_lines": 1938350,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 70
+    },
+    {
+      "r": 3,
+      "arm": "share2guard@16",
+      "rps": 203645.23,
+      "p99_ms": 5.13,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1243605,
+      "warm_count": 287339,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 44.31368,
+      "server_lifetime_cpu_us_per_response": 28.945330462773295,
+      "peak_rss_kib": 22972,
+      "real_log_bytes": 68896088,
+      "log_lines": 1531024,
+      "exact_benchmark_lines": 1531023,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 79
+    },
+    {
+      "r": 3,
+      "arm": "exitshare@16",
+      "rps": 213358.63,
+      "p99_ms": 6.92,
+      "socket_errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "http_errors": 0,
+      "passive_opens": 51,
+      "count": 1301564,
+      "warm_count": 170558,
+      "server_cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "client_cpu_mask": [
+        7,
+        8
+      ],
+      "server_cpu_s": 43.017029,
+      "server_lifetime_cpu_us_per_response": 29.221103278125046,
+      "peak_rss_kib": 21480,
+      "real_log_bytes": 66249187,
+      "log_lines": 1472204,
+      "exact_benchmark_lines": 1472202,
+      "log_partial_bytes": 0,
+      "benchmark_lines_minus_completed": 80
+    }
+  ]
+}

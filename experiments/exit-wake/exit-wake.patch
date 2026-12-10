@@ -1,0 +1,27 @@
+--- a/src/main.sla
++++ b/src/main.sla
+@@ -684,2 +684,3 @@
+     results: Chan<u64>,
++    exit_epoch: AtomicUsize,
+     workers: [*WorkerState; 64],
+@@ -1410,2 +1411,4 @@
+     (*ctx).results.send((*ws).idx * 4294967296 + low);
++    // Publish after enqueue; the interval fallback remains independent.
++    let previous: u64 = (*ctx).exit_epoch.fetch_add(1, Ordering::AcqRel);
+     let reclaimed = unsafe { Box::from_raw(job) };
+@@ -1635,2 +1638,3 @@
+     // rather than making them run faster when logging is busy.
++    let seen_epoch: u64 = 0;
+     let exit_at: u64 = sa_time_instant_ns() + 100000000;
+@@ -1645,3 +1649,5 @@
+         let now_ns: u64 = sa_time_instant_ns();
+-        if now_ns >= exit_at {
++        let current_epoch: u64 = (*ctx).exit_epoch.load(Ordering::Acquire);
++        if current_epoch != seen_epoch || now_ns >= exit_at {
++            seen_epoch = current_epoch;
+             exit_at = now_ns + 100000000;
+@@ -1790,3 +1796,3 @@
+         slots: [slot0; 64],
+-        results: results,
++        results: results, exit_epoch: AtomicUsize::new(0),
+         workers: [wstate0; 64],
