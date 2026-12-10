@@ -44,6 +44,8 @@ fn bytes_eq(p: ptr, n: u64, lit: ptr, lit_len: u64) -> bool {
                          STR_PTR("/api/echo"), STR_LEN("/api/echo"),
                          404, 10,
                          STR_PTR("curl/8"), STR_LEN("curl/8")) != 0 { panic(803); };
+    // The sink batches appends; flush before checking on-disk bytes.
+    if access_log_flush(&sink) != 0 { panic(806); };
     let handle: u64 = 0;
     if sa_std_fs_read_file(path, plen, 65536, &handle) != 0 { panic(804); };
     let data: ptr = sa_fs_read_buffer_data(handle);
