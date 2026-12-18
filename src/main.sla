@@ -520,6 +520,188 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // MimeType literal materialized on the heap per request.
     webpath_mime(cand_ptr, cand_len, &o.mimebuf);
     let mime_ptr: ptr = PTR_BYTE_ADD(&o.mimebuf.bytes, 0);
+    // --- Range (segment Q, nginx parity): single-range only.
+    // Parses "bytes=a-b" / "bytes=a-" / "bytes=-n". Invalid
+    // syntax (wrong unit, comma/multi-range, non-digits,
+    // a>b, both sides empty) is ignored -> plain 200, matching
+    // RFC 9110 invalid-range handling. Unsatisfiable (start
+    // at/past EOF, zero suffix, empty file) -> 416. Multi-range
+    // multipart and If-Range are registered residuals.
+    let has_range: bool = false;
+    let range_unsat: bool = false;
+    let r_start: u64 = 0;
+    let r_end: u64 = 0;
+    let rg_ptr: ptr = PTR_NULL();
+    let rg_len: u64 = 0;
+    if sa_http_server_req_get_header(req, STR_PTR("range"), STR_LEN("range"), &rg_ptr, &rg_len) == 0 {
+        if rg_len >= 7 {
+            let unit_ok: bool = true;
+            let ub: [u8; 6] = [98u8, 121u8, 116u8, 101u8, 115u8, 61u8];
+            let ui: u64 = 0;
+            while ui < 6 {
+                let c: u8 = PTR_BYTE_AT(rg_ptr, ui);
+                let lc: u8 = c;
+                if c >= 65 {
+                    if c <= 90 {
+                        lc = c + 32;
+                    };
+                };
+                if lc != ub[ui] {
+                    unit_ok = false;
+                };
+                ui = ui + 1;
+            }
+            if unit_ok {
+                let dash: i64 = -1;
+                let bad: bool = false;
+                let i: u64 = 6;
+                while i < rg_len {
+                    let c: u8 = PTR_BYTE_AT(rg_ptr, i);
+                    if c == 45 {
+                        if dash >= 0 {
+                            bad = true;
+                        };
+                        dash = i as i64;
+                    } else {
+                        if c == 44 {
+                            bad = true;
+                        } else {
+                            if c < 48 {
+                                bad = true;
+                            };
+                            if c > 57 {
+                                bad = true;
+                            };
+                        };
+                    };
+                    i = i + 1;
+                }
+                if dash >= 6 {
+                    if !bad {
+                        let dpos: u64 = dash as u64;
+                        let left_n: u64 = dpos - 6;
+                        let right_n: u64 = rg_len - dpos - 1;
+                        if left_n + right_n > 0 {
+                            let lv: u64 = 0;
+                            let j: u64 = 6;
+                            while j < dpos {
+                                if lv < 1000000000000000000 {
+                                    lv = lv * 10 + (PTR_BYTE_AT(rg_ptr, j) - 48) as u64;
+                                };
+                                j = j + 1;
+                            }
+                            let rv: u64 = 0;
+                            let k: u64 = dpos + 1;
+                            while k < rg_len {
+                                if rv < 1000000000000000000 {
+                                    rv = rv * 10 + (PTR_BYTE_AT(rg_ptr, k) - 48) as u64;
+                                };
+                                k = k + 1;
+                            }
+                            if left_n == 0 {
+                                // suffix form: last rv bytes
+                                if rv == 0 {
+                                    range_unsat = true;
+                                } else {
+                                    if file_len == 0 {
+                                        range_unsat = true;
+                                    } else {
+                                        has_range = true;
+                                        if rv >= file_len {
+                                            r_start = 0;
+                                        } else {
+                                            r_start = file_len - rv;
+                                        };
+                                        r_end = file_len - 1;
+                                    };
+                                };
+                            } else {
+                                if right_n == 0 {
+                                    if lv >= file_len {
+                                        range_unsat = true;
+                                    } else {
+                                        has_range = true;
+                                        r_start = lv;
+                                        r_end = file_len - 1;
+                                    };
+                                } else {
+                                    if lv <= rv {
+                                        if lv >= file_len {
+                                            range_unsat = true;
+                                        } else {
+                                            has_range = true;
+                                            r_start = lv;
+                                            if rv >= file_len {
+                                                r_end = file_len - 1;
+                                            } else {
+                                                r_end = rv;
+                                            };
+                                        };
+                                    };
+                                };
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    // Content-Range text in tbuf when needed:
+    // "bytes S-E/L" for 206, "bytes */L" for 416.
+    if has_range {
+        o.tbuf.len = 0;
+        let pre: [u8; 6] = [98u8, 121u8, 116u8, 101u8, 115u8, 32u8];
+        let pi: u64 = 0;
+        while pi < 6 {
+            o.tbuf.bytes[o.tbuf.len] = pre[pi];
+            o.tbuf.len = o.tbuf.len + 1;
+            pi = pi + 1;
+        }
+        let dt = DecText { bytes: [0u8; 20], len: 0 };
+        dec_u64_into(r_start, &dt);
+        let di: u64 = 0;
+        while di < dt.len {
+            o.tbuf.bytes[o.tbuf.len] = dt.bytes[di];
+            o.tbuf.len = o.tbuf.len + 1;
+            di = di + 1;
+        }
+        o.tbuf.bytes[o.tbuf.len] = 45;
+        o.tbuf.len = o.tbuf.len + 1;
+        dec_u64_into(r_end, &dt);
+        di = 0;
+        while di < dt.len {
+            o.tbuf.bytes[o.tbuf.len] = dt.bytes[di];
+            o.tbuf.len = o.tbuf.len + 1;
+            di = di + 1;
+        }
+        o.tbuf.bytes[o.tbuf.len] = 47;
+        o.tbuf.len = o.tbuf.len + 1;
+        dec_u64_into(file_len, &dt);
+        di = 0;
+        while di < dt.len {
+            o.tbuf.bytes[o.tbuf.len] = dt.bytes[di];
+            o.tbuf.len = o.tbuf.len + 1;
+            di = di + 1;
+        }
+    };
+    if range_unsat {
+        o.tbuf.len = 0;
+        let pre2: [u8; 8] = [98u8, 121u8, 116u8, 101u8, 115u8, 32u8, 42u8, 47u8];
+        let pi: u64 = 0;
+        while pi < 8 {
+            o.tbuf.bytes[o.tbuf.len] = pre2[pi];
+            o.tbuf.len = o.tbuf.len + 1;
+            pi = pi + 1;
+        }
+        let dt = DecText { bytes: [0u8; 20], len: 0 };
+        dec_u64_into(file_len, &dt);
+        let di: u64 = 0;
+        while di < dt.len {
+            o.tbuf.bytes[o.tbuf.len] = dt.bytes[di];
+            o.tbuf.len = o.tbuf.len + 1;
+            di = di + 1;
+        }
+    };
     // --- HEAD: headers only, no body bytes on the wire ---
     // G1 backfilled in M1: the std server face now has a
     // header-only send shape (sa_http_server_resp_send_head_v2),
@@ -528,13 +710,37 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // of its three candidates (measured in docs/M0_DELIVERY.md).
     if is_head {
         let resp: ptr = PTR_NULL();
+        if range_unsat {
+            o.status = 416;
+            if sa_http_server_resp_new_v2(req, 416, &resp) != 0 {
+                o.status = 500;
+                return;
+            };
+            let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
+            sa_http_server_resp_send_head_v2(resp, STR_LEN("range not satisfiable\n"), 5000);
+            sa_http_server_resp_free_v2(resp);
+            o.body_bytes = 0;
+            return;
+        };
         o.status = 200;
-        if sa_http_server_resp_new_v2(req, 200, &resp) != 0 {
+        let head_len: u64 = file_len;
+        if has_range {
+            o.status = 206;
+            head_len = r_end - r_start + 1;
+        };
+        if sa_http_server_resp_new_v2(req, o.status, &resp) != 0 {
             o.status = 500;
             return;
         };
         sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), mime_ptr, o.mimebuf.len);
-        if sa_http_server_resp_send_head_v2(resp, file_len, 5000) != 0 {
+        sa_http_server_resp_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
+        if has_range {
+            let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
+        };
+        if sa_http_server_resp_send_head_v2(resp, head_len, 5000) != 0 {
             o.body_bytes = 0;
         };
         sa_http_server_resp_free_v2(resp);
@@ -553,6 +759,23 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // The descriptor is the fs handle's borrowed raw fd
     // (sa_std_fd_as_raw); the handle stays the owner and is
     // closed after the send.
+    if range_unsat {
+        let resp: ptr = PTR_NULL();
+        o.status = 416;
+        if sa_http_server_resp_new_v2(req, 416, &resp) != 0 {
+            o.status = 500;
+            o.body_bytes = 0;
+            return;
+        };
+        let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
+        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
+        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
+        if sa_http_server_resp_send_v2(resp, STR_PTR("range not satisfiable\n"), STR_LEN("range not satisfiable\n"), 5000) == 0 {
+            o.body_bytes = STR_LEN("range not satisfiable\n");
+        };
+        sa_http_server_resp_free_v2(resp);
+        return;
+    };
     let fh: u64 = 0;
     if sa_std_fs_open_read(cand_ptr, cand_len, &fh) != 0 {
         o.status = 404;
@@ -567,18 +790,30 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         return;
     };
     let resp: ptr = PTR_NULL();
-    if sa_http_server_resp_new_v2(req, 200, &resp) != 0 {
+    o.status = 200;
+    let send_off: u64 = 0;
+    let send_len: u64 = file_len;
+    if has_range {
+        o.status = 206;
+        send_off = r_start;
+        send_len = r_end - r_start + 1;
+    };
+    if sa_http_server_resp_new_v2(req, o.status, &resp) != 0 {
         sa_fs_file_close(fh);
         o.status = 500;
         o.body_bytes = 0;
         return;
     };
     sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), mime_ptr, o.mimebuf.len);
+    sa_http_server_resp_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
+    if has_range {
+        let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
+        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
+    };
     let sent: u64 = 0;
-    let fst: u32 = sa_http_server_resp_send_file_v2(resp, raw_fd as i64, 0, file_len, 5000, &sent);
+    let fst: u32 = sa_http_server_resp_send_file_v2(resp, raw_fd as i64, send_off, send_len, 5000, &sent);
     sa_http_server_resp_free_v2(resp);
     sa_fs_file_close(fh);
-    o.status = 200;
     o.body_bytes = sent;
     if fst == 8 {
         // Platform without sendfile: the face sent NOTHING, so
