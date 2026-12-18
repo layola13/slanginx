@@ -536,7 +536,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     if sa_http_server_req_get_header(req, STR_PTR("range"), STR_LEN("range"), &rg_ptr, &rg_len) == 0 {
         if rg_len >= 7 {
             let unit_ok: bool = true;
-            let ub: [u8; 6] = [98u8, 121u8, 116u8, 101u8, 115u8, 61u8];
+            let ub_ptr: ptr = STR_PTR("bytes=");
             let ui: u64 = 0;
             while ui < 6 {
                 let c: u8 = PTR_BYTE_AT(rg_ptr, ui);
@@ -546,7 +546,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                         lc = c + 32;
                     };
                 };
-                if lc != ub[ui] {
+                if lc != PTR_BYTE_AT(ub_ptr, ui) {
                     unit_ok = false;
                 };
                 ui = ui + 1;
@@ -650,10 +650,10 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // "bytes S-E/L" for 206, "bytes */L" for 416.
     if has_range {
         o.tbuf.len = 0;
-        let pre: [u8; 6] = [98u8, 121u8, 116u8, 101u8, 115u8, 32u8];
+        let pre_ptr: ptr = STR_PTR("bytes ");
         let pi: u64 = 0;
         while pi < 6 {
-            o.tbuf.bytes[o.tbuf.len] = pre[pi];
+            o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(pre_ptr, pi);
             o.tbuf.len = o.tbuf.len + 1;
             pi = pi + 1;
         }
@@ -686,10 +686,10 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     };
     if range_unsat {
         o.tbuf.len = 0;
-        let pre2: [u8; 8] = [98u8, 121u8, 116u8, 101u8, 115u8, 32u8, 42u8, 47u8];
+        let pre2_ptr: ptr = STR_PTR("bytes */");
         let pi: u64 = 0;
         while pi < 8 {
-            o.tbuf.bytes[o.tbuf.len] = pre2[pi];
+            o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(pre2_ptr, pi);
             o.tbuf.len = o.tbuf.len + 1;
             pi = pi + 1;
         }
