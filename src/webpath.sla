@@ -14,13 +14,13 @@
 @import "sa_std/string.sa"
 
 struct ResolvedPath {
-    bytes: [u8; 1024],
+    bytes: [u8; 8192],
     len: u64,
     ended_with_slash: bool,
 }
 
 struct DecodedPath {
-    bytes: [u8; 1024],
+    bytes: [u8; 8192],
     len: u64,
 }
 
@@ -30,11 +30,11 @@ struct DecodedPath {
 //   2 = malformed (bad percent escape, decoded NUL, path too long)
 
 fn resolved_new() -> ResolvedPath {
-    return ResolvedPath { bytes: [0u8; 1024], len: 0, ended_with_slash: false };
+    return ResolvedPath { bytes: [0u8; 8192], len: 0, ended_with_slash: false };
 }
 
 fn decoded_new() -> DecodedPath {
-    return DecodedPath { bytes: [0u8; 1024], len: 0 };
+    return DecodedPath { bytes: [0u8; 8192], len: 0 };
 }
 
 fn hex_val(b: u8) -> i32 {
@@ -147,14 +147,14 @@ fn webpath_resolve(raw: ptr, raw_len: u64, dec: &DecodedPath, out: &ResolvedPath
             if v == 0 {
                 return 2;
             };
-            if dec.len >= 1024 {
+            if dec.len >= 8192 {
                 return 2;
             };
             dec.bytes[dec.len] = v;
             dec.len = dec.len + 1;
             i = i + 3;
         } else {
-            if dec.len >= 1024 {
+            if dec.len >= 8192 {
                 return 2;
             };
             dec.bytes[dec.len] = b;
@@ -253,7 +253,7 @@ fn push_segment(dec: &DecodedPath, start: u64, end: u64, out: &ResolvedPath) -> 
     if out.len > 0 {
         need = need + 1;
     };
-    if out.len + need > 1024 {
+    if out.len + need > 8192 {
         return 2;
     };
     if out.len > 0 {

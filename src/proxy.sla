@@ -60,7 +60,7 @@ struct ProxyResult {
 }
 
 struct TextBuf {
-    bytes: [u8; 1600],
+    bytes: [u8; 8320],
     len: u64,
 }
 
@@ -92,10 +92,10 @@ struct ProxyScratch {
 
 fn proxy_scratch_new() -> ProxyScratch {
     return ProxyScratch {
-        zname: TextBuf { bytes: [0u8; 1600], len: 0 },
-        key: TextBuf { bytes: [0u8; 1600], len: 0 },
-        url: TextBuf { bytes: [0u8; 1600], len: 0 },
-        xff: TextBuf { bytes: [0u8; 1600], len: 0 },
+        zname: TextBuf { bytes: [0u8; 8320], len: 0 },
+        key: TextBuf { bytes: [0u8; 8320], len: 0 },
+        url: TextBuf { bytes: [0u8; 8320], len: 0 },
+        xff: TextBuf { bytes: [0u8; 8320], len: 0 },
         dec: DecText { bytes: [0u8; 20], len: 0 },
         num: DictNum { value: 0 },
         ds: dictscratch_new(),

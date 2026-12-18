@@ -89,7 +89,7 @@ struct Outcome {
     acl_end: U64Box,
     acl_pos: U64Box,
     acl_v: U64Box,
-    cand: [u8; 1400],
+    cand: [u8; 8960],
     tbuf: TextBuf,
     // Proxy/status route scratch (same defect class, same
     // fix): stats/url/xff TextBufs, the tb_push_dec DecText and
@@ -475,6 +475,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     };
     let is_get: bool = bytes_eq_lit(m_ptr, m_len, STR_PTR("GET"), STR_LEN("GET"));
     let is_head: bool = bytes_eq_lit(m_ptr, m_len, STR_PTR("HEAD"), STR_LEN("HEAD"));
+    let is_post: bool = bytes_eq_lit(m_ptr, m_len, STR_PTR("POST"), STR_LEN("POST"));
     // --- peer address (G2 backfill): the access log's remote
     // field and the code-layer ACL both read it. A failed fetch
     // logs "-" and skips the ACL (the failure stays visible in
@@ -573,6 +574,8 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     } else {
         if is_head {
         } else {
+            if is_post {
+            } else {
             let resp: ptr = PTR_NULL();
             o.status = 405;
             if sa_http_server_resp_new_v2(req, 405, &resp) == 0 {
@@ -584,6 +587,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                 sa_http_server_resp_free_v2(resp);
             };
             return;
+            };
         };
     };
     // --- code-layer routing: pick the root, strip the alias prefix ---
@@ -668,7 +672,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             if force_index {
                 dir_len = cand_len - s.index_len - 1;
             };
-            if dir_len + 2 <= 1400 {
+            if dir_len + 2 <= 8960 {
                 o.cand[dir_len] = 47;
                 o.cand[dir_len + 1] = 46;
                 let probe_len: u64 = 0;
@@ -692,7 +696,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                         q_len = 0;
                     };
                     if q_len > 0 {
-                        if o.tbuf.len + 1 + q_len <= 1600 {
+                        if o.tbuf.len + 1 + q_len <= 8320 {
                             o.tbuf.bytes[o.tbuf.len] = 63;
                             o.tbuf.len = o.tbuf.len + 1;
                             let j: u64 = 0;
@@ -738,7 +742,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             // stay 404). The directory part is cand minus the
             // appended "/" + index.
             let dir_len: u64 = cand_len - s.index_len - 1;
-            if dir_len + 2 <= 1400 {
+            if dir_len + 2 <= 8960 {
                 o.cand[dir_len] = 47;
                 o.cand[dir_len + 1] = 46;
                 let probe_len: u64 = 0;
@@ -770,6 +774,25 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             return;
         };
     };
+    // --- POST on an existing static resource is a 405
+    // (nginx parity): the method gate above admits POST so
+    // directory redirects (301), missing files (404) and
+    // index-less directories (403) answer first; an existing
+    // file (or directory index) rejects POST here, before
+    // conditionals and Range.
+    if is_post {
+        let resp: ptr = PTR_NULL();
+        o.status = 405;
+        if sa_http_server_resp_new_v2(req, 405, &resp) == 0 {
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("allow"), STR_LEN("allow"), STR_PTR("GET, HEAD"), STR_LEN("GET, HEAD"));
+            if sa_http_server_resp_send_v2(resp, STR_PTR("method not allowed\n"), STR_LEN("method not allowed\n"), 5000) == 0 {
+                o.body_bytes = STR_LEN("method not allowed\n");
+            };
+            sa_http_server_resp_free_v2(resp);
+        };
+        return;
+    };
     // --- content type by extension ---
     // Filled into the slot's persistent mimebuf
     // (DEF-SLANGINX-REQ-MEM-GROWTH): the per-request
@@ -783,8 +806,9 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // RFC 9110 13.2.2: If-Match, then If-Unmodified-Since
     // (only without If-Match), then If-None-Match, then
     // If-Modified-Since (only without If-None-Match). The
-    // static face is GET/HEAD only (405 gate above), so a
-    // matched If-None-Match answers 304. IMF-fixdate is the
+    // static face serves GET/HEAD (POST answered 405 above,
+    // after existence), so a matched If-None-Match answers
+    // 304. IMF-fixdate is the
     // only date form parsed; other forms are ignored like an
     // invalid date (registered residual). Conditionals are
     // evaluated before Range (304/412 win over 206/416).
@@ -1436,15 +1460,15 @@ fn conn_slot_new(idx: u64) -> *ConnSlot {
             path: [0u8; 1024], path_len: 0,
             ua: [0u8; 256], ua_len: 0,
             remote: [0u8; 64], remote_len: 0,
-            resbuf: ResolvedPath { bytes: [0u8; 1024], len: 0, ended_with_slash: false },
-            decbuf: DecodedPath { bytes: [0u8; 1024], len: 0 },
+            resbuf: ResolvedPath { bytes: [0u8; 8192], len: 0, ended_with_slash: false },
+            decbuf: DecodedPath { bytes: [0u8; 8192], len: 0 },
             mimebuf: MimeType { bytes: [0u8; 40], len: 0 },
             acl_oct: Ipv4Octets { a: 0, b: 0, c: 0, d: 0 },
             acl_end: U64Box { value: 0 },
             acl_pos: U64Box { value: 0 },
             acl_v: U64Box { value: 0 },
-            cand: [0u8; 1400],
-            tbuf: TextBuf { bytes: [0u8; 1600], len: 0 },
+            cand: [0u8; 8960],
+            tbuf: TextBuf { bytes: [0u8; 8320], len: 0 },
             px: proxy_scratch_new(),
             pres: ProxyResult { status: 0, body_bytes: 0 },
             pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
@@ -1989,15 +2013,15 @@ fn worker_state_new(idx: u64) -> *WorkerState {
             path: [0u8; 1024], path_len: 0,
             ua: [0u8; 256], ua_len: 0,
             remote: [0u8; 64], remote_len: 0,
-            resbuf: ResolvedPath { bytes: [0u8; 1024], len: 0, ended_with_slash: false },
-            decbuf: DecodedPath { bytes: [0u8; 1024], len: 0 },
+            resbuf: ResolvedPath { bytes: [0u8; 8192], len: 0, ended_with_slash: false },
+            decbuf: DecodedPath { bytes: [0u8; 8192], len: 0 },
             mimebuf: MimeType { bytes: [0u8; 40], len: 0 },
             acl_oct: Ipv4Octets { a: 0, b: 0, c: 0, d: 0 },
             acl_end: U64Box { value: 0 },
             acl_pos: U64Box { value: 0 },
             acl_v: U64Box { value: 0 },
-            cand: [0u8; 1400],
-            tbuf: TextBuf { bytes: [0u8; 1600], len: 0 },
+            cand: [0u8; 8960],
+            tbuf: TextBuf { bytes: [0u8; 8320], len: 0 },
             px: proxy_scratch_new(),
             pres: ProxyResult { status: 0, body_bytes: 0 },
             pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
