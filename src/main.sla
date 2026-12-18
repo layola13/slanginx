@@ -724,12 +724,16 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                                     ci = ci + 1;
                                 }
                             }
-                            while hend > 0 {
-                                if PTR_BYTE_AT(host_ptr, hend - 1) == 46 {
-                                    hend = hend - 1;
+                            let stripping: bool = true;
+                            while stripping {
+                                if hend > 0 {
+                                    if PTR_BYTE_AT(host_ptr, hend - 1) == 46 {
+                                        hend = hend - 1;
+                                    } else {
+                                        stripping = false;
+                                    }
                                 } else {
-                                    hend = hend;
-                                    break;
+                                    stripping = false;
                                 }
                             }
                         };
