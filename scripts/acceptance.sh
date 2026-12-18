@@ -80,7 +80,7 @@ cmp -s /tmp/r1_blob www/blob.bin && ok "GET /blob.bin byte-exact (sha256 $(sha25
 grep -qi "^content-type: text/plain" /tmp/r1_blob.hdr && ok "blob.bin content-type text/plain (nginx default_type)" || bad "blob.bin content-type: $(grep -i '^content-type' /tmp/r1_blob.hdr)"
 
 curl -s --path-as-is -D /tmp/r1_css.hdr -o /dev/null $B/style.css >/dev/null
-grep -qi "^content-type: text/css" /tmp/r1_css.hdr && ok "style.css content-type text/css" || bad "style.css content-type"
+grep -qi "^content-type: text/plain" /tmp/r1_css.hdr && ok "style.css content-type text/plain (GT nginx built-in types, segment W)" || bad "style.css content-type"
 
 curl -s -I --path-as-is $B/hello.txt > /tmp/r1_head.hdr
 grep -q "200" /tmp/r1_head.hdr && ok "HEAD /hello.txt 200" || bad "HEAD status: $(head -1 /tmp/r1_head.hdr)"
@@ -142,8 +142,8 @@ echo "--- run 1 server log:"; cat /tmp/slanginx_run1.log
 echo "--- run 1 access log:"; cat logs/access.log
 grep -q "GET /hello.txt 200 32" logs/access.log && ok "access log: hello.txt 200 32 bytes" || bad "access log hello line"
 grep -q "^127.0.0.1 GET /hello.txt 200 32" logs/access.log && ok "access log: remote is the real peer (G2)" || bad "access log remote field"
-grep -q "GET /missing.txt 404 10" logs/access.log && ok "access log: missing.txt 404 10 bytes" || bad "access log 404 line"
-grep -q "GET /internal/secret.txt 403 10" logs/access.log && ok "access log: secret.txt 403" || bad "access log 403 line"
+grep -q "GET /missing.txt 404 162" logs/access.log && ok "access log: missing.txt 404 162 bytes (nginx error page, segment W)" || bad "access log 404 line"
+grep -q "GET /internal/secret.txt 403 162" logs/access.log && ok "access log: secret.txt 403 162 bytes (nginx error page, segment W)" || bad "access log 403 line"
 grep -q "slanginx-acceptance/1.0" logs/access.log && ok "access log: user-agent recorded" || bad "access log UA missing"
 grep -q "GET /big.txt 200 210000" logs/access.log && ok "access log: big.txt 200 210000 bytes" || bad "access log big line"
 
