@@ -351,7 +351,10 @@ fn webpath_mime(path: ptr, path_len: u64, out: &MimeType) {
         if ext_eq(path, path_len, dot, STR_PTR("xml"), STR_LEN("xml")) { mime_fill(out, STR_PTR("application/xml"), STR_LEN("application/xml")); return; };
         if ext_eq(path, path_len, dot, STR_PTR("pdf"), STR_LEN("pdf")) { mime_fill(out, STR_PTR("application/pdf"), STR_LEN("application/pdf")); return; };
     };
-    mime_fill(out, STR_PTR("application/octet-stream"), STR_LEN("application/octet-stream"));
+    // nginx default_type: unknown extensions answer
+    // text/plain (segment V differential, blob.bin part
+    // content-type).
+    mime_fill(out, STR_PTR("text/plain"), STR_LEN("text/plain"));
 }
 
 // Compare a filled MimeType with a literal (test helper).

@@ -75,7 +75,9 @@ got=$(curl -s --path-as-is -o /tmp/r1_idx -w "%{http_code}" $B/)
 
 curl -s --path-as-is -D /tmp/r1_blob.hdr -o /tmp/r1_blob $B/blob.bin >/dev/null
 cmp -s /tmp/r1_blob www/blob.bin && ok "GET /blob.bin byte-exact (sha256 $(sha256sum /tmp/r1_blob | cut -c1-16) == $(sha256sum www/blob.bin | cut -c1-16))" || bad "GET /blob.bin body differs"
-grep -qi "^content-type: application/octet-stream" /tmp/r1_blob.hdr && ok "blob.bin content-type octet-stream" || bad "blob.bin content-type: $(grep -i '^content-type' /tmp/r1_blob.hdr)"
+# nginx default_type parity (segment V): unknown extensions
+# answer text/plain, matching real nginx 1.24.
+grep -qi "^content-type: text/plain" /tmp/r1_blob.hdr && ok "blob.bin content-type text/plain (nginx default_type)" || bad "blob.bin content-type: $(grep -i '^content-type' /tmp/r1_blob.hdr)"
 
 curl -s --path-as-is -D /tmp/r1_css.hdr -o /dev/null $B/style.css >/dev/null
 grep -qi "^content-type: text/css" /tmp/r1_css.hdr && ok "style.css content-type text/css" || bad "style.css content-type"
