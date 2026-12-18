@@ -213,10 +213,12 @@ fn cond_hex_into(v: u64, o: &Outcome) {
 }
 
 fn cond_days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let yy: i64 = y - (m <= 2) as i64;
+    let yy: i64 = y;
+    if m <= 2 { yy = y - 1; };
     let era: i64 = yy / 400;
     let yoe: i64 = yy - era * 400;
-    let mp: i64 = m + (m > 2 ? -3 : 9);
+    let mp: i64 = m + 9;
+    if m > 2 { mp = m - 3; };
     let doy: i64 = (153 * mp + 2) / 5 + d - 1;
     let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     return era * 146097 + doe - 719468;
@@ -237,8 +239,10 @@ fn cond_imf_format(mtime: u64, o: &Outcome) {
     let doy: u64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp: u64 = (5 * doy + 2) / 153;
     let dd: u64 = doy - (153 * mp + 2) / 5 + 1;
-    let mo: u64 = mp + (mp < 10 ? 3 : -9);
-    let yy: u64 = yoe + era * 400 + (mo <= 2) as u64;
+    let mo: u64 = mp + 3;
+    if mp >= 10 { mo = mp - 9; };
+    let yy: u64 = yoe + era * 400;
+    if mo <= 2 { yy = yy + 1; };
     o.lm_len = 0;
     let wname: ptr = STR_PTR("SunMonTueWedThuFriSat");
     let wi: u64 = 0;
