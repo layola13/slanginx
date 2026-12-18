@@ -706,6 +706,57 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                             o.tbuf.len = o.tbuf.len + 1;
                             hi = hi + 1;
                         }
+                        // nginx appends :server_port when the
+                        // Host carries no port (a colon after
+                        // any closing bracket means one is
+                        // present).
+                        let has_port: bool = false;
+                        let scan_from: u64 = 0;
+                        let si: u64 = 0;
+                        while si < host_len {
+                            if PTR_BYTE_AT(host_ptr, si) == 93 {
+                                scan_from = si + 1;
+                            };
+                            si = si + 1;
+                        }
+                        let sj: u64 = scan_from;
+                        while sj < host_len {
+                            if PTR_BYTE_AT(host_ptr, sj) == 58 {
+                                has_port = true;
+                            };
+                            sj = sj + 1;
+                        }
+                        if has_port {
+                        } else {
+                            o.tbuf.bytes[o.tbuf.len] = 58;
+                            o.tbuf.len = o.tbuf.len + 1;
+                            let pv2: u64 = s.port;
+                            let pd2: [u8; 8] = [0u8; 8];
+                            let pn2: u64 = 0;
+                            if pv2 == 0 {
+                                pd2[0] = 48;
+                                pn2 = 1;
+                            } else {
+                                let tmp2: [u8; 8] = [0u8; 8];
+                                let tn2: u64 = 0;
+                                while pv2 > 0 {
+                                    tmp2[tn2] = 48 + (pv2 % 10);
+                                    tn2 = tn2 + 1;
+                                    pv2 = pv2 / 10;
+                                }
+                                while tn2 > 0 {
+                                    tn2 = tn2 - 1;
+                                    pd2[pn2] = tmp2[tn2];
+                                    pn2 = pn2 + 1;
+                                }
+                            };
+                            let pi2: u64 = 0;
+                            while pi2 < pn2 {
+                                o.tbuf.bytes[o.tbuf.len] = pd2[pi2];
+                                o.tbuf.len = o.tbuf.len + 1;
+                                pi2 = pi2 + 1;
+                            }
+                        };
                     } else {
                         let hi2: u64 = 0;
                         while hi2 < s.host_len {
