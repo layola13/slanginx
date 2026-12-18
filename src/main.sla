@@ -677,15 +677,79 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                 o.cand[dir_len + 1] = 46;
                 let probe_len: u64 = 0;
                 if sa_std_fs_len(cand_ptr, dir_len + 2, &probe_len) == 0 {
-                    // Build Location: "/" + normalized + "/"
-                    // plus "?" + query when it fits whole.
+                    // Build Location (absolute, nginx form):
+                    // "http://" + host + "/" + normalized + "/"
+                    // plus "?" + query when it fits whole. The
+                    // host is the request Host header verbatim
+                    // when present; otherwise the configured
+                    // host:port. muse 65027 ruling.
                     o.tbuf.len = 0;
+                    let sch_ptr: ptr = STR_PTR("http://");
+                    let sch_i: u64 = 0;
+                    while sch_i < 7 {
+                        o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(sch_ptr, sch_i);
+                        o.tbuf.len = o.tbuf.len + 1;
+                        sch_i = sch_i + 1;
+                    }
+                    let host_ptr: ptr = PTR_NULL();
+                    let host_len: u64 = 0;
+                    if sa_http_server_req_get_header(req, STR_PTR("host"), STR_LEN("host"), &host_ptr, &host_len) != 0 {
+                        host_len = 0;
+                    };
+                    if host_len > 0 {
+                        if host_len > 512 {
+                            host_len = 512;
+                        };
+                        let hi: u64 = 0;
+                        while hi < host_len {
+                            o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(host_ptr, hi);
+                            o.tbuf.len = o.tbuf.len + 1;
+                            hi = hi + 1;
+                        }
+                    } else {
+                        let hi2: u64 = 0;
+                        while hi2 < s.host_len {
+                            o.tbuf.bytes[o.tbuf.len] = s.host[hi2];
+                            o.tbuf.len = o.tbuf.len + 1;
+                            hi2 = hi2 + 1;
+                        }
+                        o.tbuf.bytes[o.tbuf.len] = 58;
+                        o.tbuf.len = o.tbuf.len + 1;
+                        let pv: u64 = s.port;
+                        let pd: [u8; 8] = [0u8; 8];
+                        let pn: u64 = 0;
+                        if pv == 0 {
+                            pd[0] = 48;
+                            pn = 1;
+                        } else {
+                            let tmp: [u8; 8] = [0u8; 8];
+                            let tn: u64 = 0;
+                            while pv > 0 {
+                                tmp[tn] = 48 + (pv % 10);
+                                tn = tn + 1;
+                                pv = pv / 10;
+                            }
+                            while tn > 0 {
+                                tn = tn - 1;
+                                pd[pn] = tmp[tn];
+                                pn = pn + 1;
+                            }
+                        };
+                        let pi: u64 = 0;
+                        while pi < pn {
+                            o.tbuf.bytes[o.tbuf.len] = pd[pi];
+                            o.tbuf.len = o.tbuf.len + 1;
+                            pi = pi + 1;
+                        }
+                    };
                     o.tbuf.bytes[o.tbuf.len] = 47;
                     o.tbuf.len = o.tbuf.len + 1;
                     let i: u64 = 0;
                     while i < o.resbuf.len {
-                        o.tbuf.bytes[o.tbuf.len] = o.resbuf.bytes[i];
-                        o.tbuf.len = o.tbuf.len + 1;
+                        if o.tbuf.len + 1 < 8320 {
+                            o.tbuf.bytes[o.tbuf.len] = o.resbuf.bytes[i];
+                            o.tbuf.len = o.tbuf.len + 1;
+                        };
                         i = i + 1;
                     }
                     o.tbuf.bytes[o.tbuf.len] = 47;
