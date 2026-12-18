@@ -429,6 +429,24 @@ fn send_simple(req: ptr, status: u16, body: ptr, body_len: u64) -> u64 {
     return body_len;
 }
 
+fn send_simple_h(req: ptr, status: u16, body: ptr, body_len: u64, is_head: bool) -> u64 {
+    // HEAD responses carry the would-be content-length with
+    // zero body bytes on the wire (nginx parity; a body here
+    // would corrupt the next response on a keep-alive
+    // connection). Non-HEAD requests keep send_simple.
+    if is_head {
+        let resp: ptr = PTR_NULL();
+        if sa_http_server_resp_new_v2(req, status, &resp) != 0 {
+            return 0;
+        };
+        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
+        sa_http_server_resp_send_head_v2(resp, body_len, 5000);
+        sa_http_server_resp_free_v2(resp);
+        return 0;
+    };
+    return send_simple(req, status, body, body_len);
+}
+
 fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &Outcome) {
     outcome_init(o);
     // --- request line data ---
@@ -482,7 +500,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     if peer_known {
         if !config_acl_allows_bytes(peer_ptr, peer_len, &o.acl_oct, &o.acl_end, &o.acl_pos, &o.acl_v) {
             o.status = 403;
-            o.body_bytes = send_simple(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"));
+            o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
             return;
         };
     };
@@ -499,19 +517,19 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     let rrc: i32 = webpath_resolve(p_ptr, p_len, &o.decbuf, &o.resbuf);
     if rrc == 1 {
         o.status = 403;
-        o.body_bytes = send_simple(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"));
+        o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
         return;
     };
     if rrc != 0 {
         o.status = 400;
-        o.body_bytes = send_simple(req, 400, STR_PTR("bad request\n"), STR_LEN("bad request\n"));
+        o.body_bytes = send_simple_h(req, 400, STR_PTR("bad request\n"), STR_LEN("bad request\n"), is_head);
         return;
     };
     let norm_ptr: ptr = PTR_BYTE_ADD(&o.resbuf.bytes, 0);
     // --- code-layer deny rule ---
     if config_path_denied(norm_ptr, o.resbuf.len) {
         o.status = 403;
-        o.body_bytes = send_simple(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"));
+        o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
         return;
     };
     // --- code-layer status route: shared dict readout ---
@@ -525,7 +543,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                 return;
             };
             o.status = 404;
-            o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
+            o.body_bytes = send_simple_h(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"), is_head);
             return;
         };
     };
@@ -726,12 +744,12 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                 let probe_len: u64 = 0;
                 if sa_std_fs_len(cand_ptr, dir_len + 2, &probe_len) == 0 {
                     o.status = 403;
-                    o.body_bytes = send_simple(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"));
+                    o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
                     return;
                 };
             };
             o.status = 404;
-            o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
+            o.body_bytes = send_simple_h(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"), is_head);
             return;
         };
         // Directory without a trailing slash is answered 301
@@ -748,7 +766,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         }
         if sa_std_fs_len(cand_ptr, cand_len, &file_len) != 0 {
             o.status = 404;
-            o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
+            o.body_bytes = send_simple_h(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"), is_head);
             return;
         };
     };
@@ -800,7 +818,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         if has_im {
             if im_ok == false {
                 o.status = 412;
-                o.body_bytes = send_simple(req, 412, STR_PTR("precondition failed\n"), STR_LEN("precondition failed\n"));
+                o.body_bytes = send_simple_h(req, 412, STR_PTR("precondition failed\n"), STR_LEN("precondition failed\n"), is_head);
                 return;
             };
         };
@@ -810,7 +828,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                 if cond_imf_parse(ch_ptr, ch_len, &iums) {
                     if mtime > iums {
                         o.status = 412;
-                        o.body_bytes = send_simple(req, 412, STR_PTR("precondition failed\n"), STR_LEN("precondition failed\n"));
+                        o.body_bytes = send_simple_h(req, 412, STR_PTR("precondition failed\n"), STR_LEN("precondition failed\n"), is_head);
                         return;
                     };
                 };
@@ -849,7 +867,10 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // a>b, both sides empty) is ignored -> plain 200, matching
     // RFC 9110 invalid-range handling. Unsatisfiable (start
     // at/past EOF, zero suffix, empty file) -> 416. Multi-range
-    // multipart and If-Range are registered residuals.
+    // multipart is a registered residual. If-Range gates the
+    // parsed range below: a validator mismatch (strong etag
+    // comparison, or an IMF-fixdate earlier than the mtime)
+    // ignores Range entirely, answering the plain 200.
     let has_range: bool = false;
     let range_unsat: bool = false;
     let r_start: u64 = 0;
@@ -966,6 +987,46 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                         };
                     };
                 };
+            };
+        };
+    };
+    // --- If-Range gate (segment S fix): with Range present, a
+    // mismatched If-Range validator ignores Range (plain 200,
+    // including would-be 416). Etag form (quoted or W/...)
+    // uses strong comparison, so a weak etag never matches;
+    // date form matches when the mtime is not after the date.
+    // Any other value (including a missing mtime) mismatches.
+    let range_active: bool = false;
+    if has_range { range_active = true; };
+    if range_unsat { range_active = true; };
+    if range_active {
+        let ir_ptr: ptr = PTR_NULL();
+        let ir_len: u64 = 0;
+        if sa_http_server_req_get_header(req, STR_PTR("if-range"), STR_LEN("if-range"), &ir_ptr, &ir_len) == 0 {
+            let ir_match: bool = false;
+            if has_mtime {
+                if ir_len >= 1 {
+                    let c0: u8 = PTR_BYTE_AT(ir_ptr, 0);
+                    let etag_form: bool = false;
+                    if c0 == 34 { etag_form = true; };
+                    if c0 == 87 {
+                        if ir_len >= 2 {
+                            if PTR_BYTE_AT(ir_ptr, 1) == 47 { etag_form = true; };
+                        };
+                    };
+                    if etag_form {
+                        ir_match = cond_etag_list_match(ir_ptr, ir_len, o, false);
+                    } else {
+                        let irt: i64 = 0;
+                        if cond_imf_parse(ir_ptr, ir_len, &irt) {
+                            if mtime <= irt { ir_match = true; };
+                        };
+                    };
+                };
+            };
+            if ir_match == false {
+                has_range = false;
+                range_unsat = false;
             };
         };
     };
@@ -1108,7 +1169,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     let fh: u64 = 0;
     if sa_std_fs_open_read(cand_ptr, cand_len, &fh) != 0 {
         o.status = 404;
-        o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
+        o.body_bytes = send_simple_h(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"), is_head);
         return;
     };
     let raw_fd: i32 = -1;
