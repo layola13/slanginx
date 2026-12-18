@@ -472,6 +472,26 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     let file_len: u64 = 0;
     if sa_std_fs_len(cand_ptr, cand_len, &file_len) != 0 {
         if need_index {
+            // Directory in slash form with no index file is a
+            // 403 (nginx parity), not a 404: the directory
+            // exists, only the index is missing. Directory-ness
+            // is probed as dir + "/." exactly like the 301
+            // redirect above (stat succeeds only for
+            // directories; ENOTDIR for a regular file addressed
+            // in slash form, ENOENT for a missing path -- both
+            // stay 404). The directory part is cand minus the
+            // appended "/" + index.
+            let dir_len: u64 = cand_len - s.index_len - 1;
+            if dir_len + 2 <= 1400 {
+                o.cand[dir_len] = 47;
+                o.cand[dir_len + 1] = 46;
+                let probe_len: u64 = 0;
+                if sa_std_fs_len(cand_ptr, dir_len + 2, &probe_len) == 0 {
+                    o.status = 403;
+                    o.body_bytes = send_simple(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"));
+                    return;
+                };
+            };
             o.status = 404;
             o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
             return;
