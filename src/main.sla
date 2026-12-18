@@ -1314,6 +1314,12 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         };
         return;
     };
+    // --- discard the request body (nginx order: the static
+    // handler discards after the file is found, before
+    // conditionals; the discard emits 100-continue when the
+    // client asked for it, so 200/206/304/412/416 all carry
+    // the interim head while 403/404/405 above do not) ---
+    sa_http_server_req_discard_body_v2(req);
     // --- content type by extension ---
     // Filled into the slot's persistent mimebuf
     // (DEF-SLANGINX-REQ-MEM-GROWTH): the per-request
