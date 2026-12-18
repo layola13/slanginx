@@ -38,7 +38,6 @@
 @import "sa_std/string.sa"
 @import "sa_std/io/print.sai"
 @import "sa_std/task.sai"
-@import "sa_std/time.sai"
 @import "sa_std/core/box.sa"
 @import "settings.sla"
 @import "config.sla"
@@ -89,7 +88,7 @@ struct Outcome {
     acl_end: U64Box,
     acl_pos: U64Box,
     acl_v: U64Box,
-    cand: [u8; 8960],
+    cand: [u8; 1400],
     tbuf: TextBuf,
     // Proxy/status route scratch (same defect class, same
     // fix): stats/url/xff TextBufs, the tb_push_dec DecText and
@@ -103,12 +102,6 @@ struct Outcome {
     pres: ProxyResult,
     pattempt: AttemptResult,
     chunk: [u8; 4096],
-    // Segment S conditional-request scratch: ETag text
-    // (quoted hex mtime-size) and Last-Modified IMF-fixdate.
-    etag: [u8; 48],
-    etag_len: u64,
-    lm: [u8; 32],
-    lm_len: u64,
 }
 
 // Reset an Outcome in place. The handler fills a caller-owned
@@ -183,238 +176,6 @@ fn copy_capped_64(o: &Outcome, src: ptr, n: u64) {
 
 // Send a small fixed-body response (errors). Returns the body
 // length actually handed to the send call.
-
-// --- Segment S conditional-request helpers (nginx parity) ---
-fn cond_hex_into(v: u64, o: &Outcome) {
-    // append lowercase hex of v (no leading zeros) to o.etag
-    if v == 0 {
-        o.etag[o.etag_len] = 48;
-        o.etag_len = o.etag_len + 1;
-        return;
-    };
-    let n: u64 = 0;
-    let t: u64 = v;
-    while t > 0 {
-        n = n + 1;
-        t = t >> 4;
-    }
-    let i: u64 = 0;
-    while i < n {
-        let sh: u64 = (n - 1 - i) * 4;
-        let d: u64 = (v >> sh) & 15;
-        if d < 10 {
-            o.etag[o.etag_len] = (48 + d) as u8;
-        } else {
-            o.etag[o.etag_len] = (87 + d) as u8;
-        };
-        o.etag_len = o.etag_len + 1;
-        i = i + 1;
-    }
-}
-
-fn cond_days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let yy: i64 = y;
-    if m <= 2 { yy = y - 1; };
-    let era: i64 = yy / 400;
-    let yoe: i64 = yy - era * 400;
-    let mp: i64 = m + 9;
-    if m > 2 { mp = m - 3; };
-    let doy: i64 = (153 * mp + 2) / 5 + d - 1;
-    let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
-}
-
-fn cond_imf_format(mtime: u64, o: &Outcome) {
-    // "Www, DD Mon YYYY HH:MM:SS GMT" (29 bytes) into o.lm
-    let days: u64 = mtime / 86400;
-    let secs: u64 = mtime % 86400;
-    let hh: u64 = secs / 3600;
-    let mm: u64 = (secs % 3600) / 60;
-    let ss: u64 = secs % 60;
-    let wd: u64 = (days + 4) % 7;
-    let z: u64 = days + 719468;
-    let era: u64 = z / 146097;
-    let doe: u64 = z - era * 146097;
-    let yoe: u64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy: u64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp: u64 = (5 * doy + 2) / 153;
-    let dd: u64 = doy - (153 * mp + 2) / 5 + 1;
-    let mo: u64 = mp + 3;
-    if mp >= 10 { mo = mp - 9; };
-    let yy: u64 = yoe + era * 400;
-    if mo <= 2 { yy = yy + 1; };
-    o.lm_len = 0;
-    let wname: ptr = STR_PTR("SunMonTueWedThuFriSat");
-    let wi: u64 = 0;
-    while wi < 3 {
-        o.lm[o.lm_len] = PTR_BYTE_AT(wname, wd * 3 + wi);
-        o.lm_len = o.lm_len + 1;
-        wi = wi + 1;
-    }
-    o.lm[o.lm_len] = 44; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 32; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + dd / 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + dd % 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 32; o.lm_len = o.lm_len + 1;
-    let mname: ptr = STR_PTR("JanFebMarAprMayJunJulAugSepOctNovDec");
-    let mi: u64 = 0;
-    while mi < 3 {
-        o.lm[o.lm_len] = PTR_BYTE_AT(mname, (mo - 1) * 3 + mi);
-        o.lm_len = o.lm_len + 1;
-        mi = mi + 1;
-    }
-    o.lm[o.lm_len] = 32; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + yy / 1000 % 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + yy / 100 % 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + yy / 10 % 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + yy % 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 32; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + hh / 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + hh % 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 58; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + mm / 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + mm % 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 58; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + ss / 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = (48 + ss % 10) as u8; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 32; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 71; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 77; o.lm_len = o.lm_len + 1;
-    o.lm[o.lm_len] = 84; o.lm_len = o.lm_len + 1;
-}
-
-fn cond_digit(p: ptr, i: u64) -> i64 {
-    let c: u8 = PTR_BYTE_AT(p, i);
-    if c < 48 { return -1; };
-    if c > 57 { return -1; };
-    return (c - 48) as i64;
-}
-
-fn cond_imf_parse(p: ptr, n: u64, out: &i64) -> bool {
-    // IMF-fixdate only: "Www, DD Mon YYYY HH:MM:SS GMT"
-    if n < 29 { return false; };
-    if PTR_BYTE_AT(p, 3) != 44 { return false; };
-    if PTR_BYTE_AT(p, 4) != 32 { return false; };
-    if PTR_BYTE_AT(p, 7) != 32 { return false; };
-    if PTR_BYTE_AT(p, 11) != 32 { return false; };
-    if PTR_BYTE_AT(p, 16) != 32 { return false; };
-    if PTR_BYTE_AT(p, 19) != 58 { return false; };
-    if PTR_BYTE_AT(p, 22) != 58 { return false; };
-    if PTR_BYTE_AT(p, 25) != 32 { return false; };
-    if PTR_BYTE_AT(p, 26) != 71 { return false; };
-    if PTR_BYTE_AT(p, 27) != 77 { return false; };
-    if PTR_BYTE_AT(p, 28) != 84 { return false; };
-    let d1: i64 = cond_digit(p, 5);
-    let d2: i64 = cond_digit(p, 6);
-    let y1: i64 = cond_digit(p, 12);
-    let y2: i64 = cond_digit(p, 13);
-    let y3: i64 = cond_digit(p, 14);
-    let y4: i64 = cond_digit(p, 15);
-    let h1: i64 = cond_digit(p, 17);
-    let h2: i64 = cond_digit(p, 18);
-    let m1: i64 = cond_digit(p, 20);
-    let m2: i64 = cond_digit(p, 21);
-    let s1: i64 = cond_digit(p, 23);
-    let s2: i64 = cond_digit(p, 24);
-    if d1 < 0 { return false; };
-    if d2 < 0 { return false; };
-    if y1 < 0 { return false; };
-    if y2 < 0 { return false; };
-    if y3 < 0 { return false; };
-    if y4 < 0 { return false; };
-    if h1 < 0 { return false; };
-    if h2 < 0 { return false; };
-    if m1 < 0 { return false; };
-    if m2 < 0 { return false; };
-    if s1 < 0 { return false; };
-    if s2 < 0 { return false; };
-    let day: i64 = d1 * 10 + d2;
-    let year: i64 = y1 * 1000 + y2 * 100 + y3 * 10 + y4;
-    let hh: i64 = h1 * 10 + h2;
-    let mm: i64 = m1 * 10 + m2;
-    let ss: i64 = s1 * 10 + s2;
-    if day < 1 { return false; };
-    if day > 31 { return false; };
-    if hh > 23 { return false; };
-    if mm > 59 { return false; };
-    if ss > 60 { return false; };
-    let mname: ptr = STR_PTR("JanFebMarAprMayJunJulAugSepOctNovDec");
-    let month: i64 = 0;
-    let k: u64 = 0;
-    while k < 12 {
-        if PTR_BYTE_AT(p, 8) == PTR_BYTE_AT(mname, k * 3) {
-            if PTR_BYTE_AT(p, 9) == PTR_BYTE_AT(mname, k * 3 + 1) {
-                if PTR_BYTE_AT(p, 10) == PTR_BYTE_AT(mname, k * 3 + 2) {
-                    month = (k + 1) as i64;
-                };
-            };
-        };
-        k = k + 1;
-    }
-    if month == 0 { return false; };
-    *out = cond_days_from_civil(year, month, day) * 86400 + hh * 3600 + mm * 60 + ss;
-    return true;
-}
-
-fn cond_etag_list_match(p: ptr, n: u64, o: &Outcome, weak: bool) -> bool {
-    // comma-separated entity-tag list; "*" matches any current
-    // representation (file exists here). Weak comparison strips
-    // a leading W/ from each entry; strong requires exact bytes.
-    let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
-    let i: u64 = 0;
-    while i < n {
-        while i < n {
-            let c: u8 = PTR_BYTE_AT(p, i);
-            if c == 32 { i = i + 1; } else {
-                if c == 9 { i = i + 1; } else {
-                    if c == 44 { i = i + 1; } else { break; };
-                };
-            };
-        }
-        if i >= n { break; };
-        let start: u64 = i;
-        while i < n {
-            if PTR_BYTE_AT(p, i) == 44 { break; };
-            i = i + 1;
-        }
-        let end: u64 = i;
-        let eend: u64 = end;
-        while eend > start {
-            let c: u8 = PTR_BYTE_AT(p, eend - 1);
-            if c == 32 { eend = eend - 1; } else {
-                if c == 9 { eend = eend - 1; } else { break; };
-            };
-        }
-        if eend - start == 1 {
-            if PTR_BYTE_AT(p, start) == 42 { return true; };
-        };
-        let es: u64 = start;
-        if weak {
-            if eend - es >= 2 {
-                if PTR_BYTE_AT(p, es) == 87 {
-                    if PTR_BYTE_AT(p, es + 1) == 47 { es = es + 2; };
-                };
-            };
-        } else {
-            if eend - es >= 2 {
-                if PTR_BYTE_AT(p, es) == 87 {
-                    if PTR_BYTE_AT(p, es + 1) == 47 { es = eend; };
-                };
-            };
-        };
-        if eend - es == o.etag_len {
-            let same: bool = true;
-            let j: u64 = 0;
-            while j < o.etag_len {
-                if PTR_BYTE_AT(p, es + j) != PTR_BYTE_AT(etag_ptr, j) { same = false; };
-                j = j + 1;
-            }
-            if same { return true; };
-        };
-    }
-    return false;
-}
-
 fn send_simple(req: ptr, status: u16, body: ptr, body_len: u64) -> u64 {
     let resp: ptr = PTR_NULL();
     if sa_http_server_resp_new_v2(req, status, &resp) != 0 {
@@ -427,24 +188,6 @@ fn send_simple(req: ptr, status: u16, body: ptr, body_len: u64) -> u64 {
     };
     sa_http_server_resp_free_v2(resp);
     return body_len;
-}
-
-fn send_simple_h(req: ptr, status: u16, body: ptr, body_len: u64, is_head: bool) -> u64 {
-    // HEAD responses carry the would-be content-length with
-    // zero body bytes on the wire (nginx parity; a body here
-    // would corrupt the next response on a keep-alive
-    // connection). Non-HEAD requests keep send_simple.
-    if is_head {
-        let resp: ptr = PTR_NULL();
-        if sa_http_server_resp_new_v2(req, status, &resp) != 0 {
-            return 0;
-        };
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-        sa_http_server_resp_send_head_v2(resp, body_len, 5000);
-        sa_http_server_resp_free_v2(resp);
-        return 0;
-    };
-    return send_simple(req, status, body, body_len);
 }
 
 fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &Outcome) {
@@ -475,7 +218,6 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     };
     let is_get: bool = bytes_eq_lit(m_ptr, m_len, STR_PTR("GET"), STR_LEN("GET"));
     let is_head: bool = bytes_eq_lit(m_ptr, m_len, STR_PTR("HEAD"), STR_LEN("HEAD"));
-    let is_post: bool = bytes_eq_lit(m_ptr, m_len, STR_PTR("POST"), STR_LEN("POST"));
     // --- peer address (G2 backfill): the access log's remote
     // field and the code-layer ACL both read it. A failed fetch
     // logs "-" and skips the ACL (the failure stays visible in
@@ -501,7 +243,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     if peer_known {
         if !config_acl_allows_bytes(peer_ptr, peer_len, &o.acl_oct, &o.acl_end, &o.acl_pos, &o.acl_v) {
             o.status = 403;
-            o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
+            o.body_bytes = send_simple(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"));
             return;
         };
     };
@@ -518,19 +260,19 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     let rrc: i32 = webpath_resolve(p_ptr, p_len, &o.decbuf, &o.resbuf);
     if rrc == 1 {
         o.status = 403;
-        o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
+        o.body_bytes = send_simple(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"));
         return;
     };
     if rrc != 0 {
         o.status = 400;
-        o.body_bytes = send_simple_h(req, 400, STR_PTR("bad request\n"), STR_LEN("bad request\n"), is_head);
+        o.body_bytes = send_simple(req, 400, STR_PTR("bad request\n"), STR_LEN("bad request\n"));
         return;
     };
     let norm_ptr: ptr = PTR_BYTE_ADD(&o.resbuf.bytes, 0);
     // --- code-layer deny rule ---
     if config_path_denied(norm_ptr, o.resbuf.len) {
         o.status = 403;
-        o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
+        o.body_bytes = send_simple(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"));
         return;
     };
     // --- code-layer status route: shared dict readout ---
@@ -544,7 +286,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                 return;
             };
             o.status = 404;
-            o.body_bytes = send_simple_h(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"), is_head);
+            o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
             return;
         };
     };
@@ -574,8 +316,6 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     } else {
         if is_head {
         } else {
-            if is_post {
-            } else {
             let resp: ptr = PTR_NULL();
             o.status = 405;
             if sa_http_server_resp_new_v2(req, 405, &resp) == 0 {
@@ -587,7 +327,6 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                 sa_http_server_resp_free_v2(resp);
             };
             return;
-            };
         };
     };
     // --- code-layer routing: pick the root, strip the alias prefix ---
@@ -656,224 +395,17 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         }
     };
     let cand_ptr: ptr = PTR_BYTE_ADD(&o.cand, 0);
-    // --- directory trailing-slash redirect (nginx parity) ---
-    // A directory addressed without a trailing slash gets a 301
-    // to the slash form (query preserved), never a direct serve.
-    // Directory-ness is probed as cand + "/.": stat succeeds
-    // only for directories (ENOTDIR for regular files, ENOENT
-    // for missing paths), which works because sa_std_fs_len
-    // itself reports a directory's st_size as success and so
-    // cannot tell files from directories. The assets alias
-    // root (force_index) probes the alias root itself. The
-    // root path (empty normalized path) never redirects.
-    if !o.resbuf.ended_with_slash {
-        if o.resbuf.len > 0 {
-            let dir_len: u64 = cand_len;
-            if force_index {
-                dir_len = cand_len - s.index_len - 1;
-            };
-            if dir_len + 2 <= 8960 {
-                o.cand[dir_len] = 47;
-                o.cand[dir_len + 1] = 46;
-                let probe_len: u64 = 0;
-                if sa_std_fs_len(cand_ptr, dir_len + 2, &probe_len) == 0 {
-                    // Build Location (absolute, nginx form):
-                    // "http://" + host + "/" + normalized + "/"
-                    // plus "?" + query when it fits whole. The
-                    // host is the request Host header verbatim
-                    // when present; otherwise the configured
-                    // host:port. muse 65027 ruling.
-                    o.tbuf.len = 0;
-                    let sch_ptr: ptr = STR_PTR("http://");
-                    let sch_i: u64 = 0;
-                    while sch_i < 7 {
-                        o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(sch_ptr, sch_i);
-                        o.tbuf.len = o.tbuf.len + 1;
-                        sch_i = sch_i + 1;
-                    }
-                    let host_ptr: ptr = PTR_NULL();
-                    let host_len: u64 = 0;
-                    if sa_http_server_req_get_header(req, STR_PTR("host"), STR_LEN("host"), &host_ptr, &host_len) != 0 {
-                        host_len = 0;
-                    };
-                    if host_len > 0 {
-                        if host_len > 512 {
-                            host_len = 512;
-                        };
-                        let hi: u64 = 0;
-                        while hi < host_len {
-                            o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(host_ptr, hi);
-                            o.tbuf.len = o.tbuf.len + 1;
-                            hi = hi + 1;
-                        }
-                        // nginx appends :server_port when the
-                        // Host carries no port (a colon after
-                        // any closing bracket means one is
-                        // present).
-                        let has_port: bool = false;
-                        let scan_from: u64 = 0;
-                        let si: u64 = 0;
-                        while si < host_len {
-                            if PTR_BYTE_AT(host_ptr, si) == 93 {
-                                scan_from = si + 1;
-                            };
-                            si = si + 1;
-                        }
-                        let sj: u64 = scan_from;
-                        while sj < host_len {
-                            if PTR_BYTE_AT(host_ptr, sj) == 58 {
-                                has_port = true;
-                            };
-                            sj = sj + 1;
-                        }
-                        if has_port {
-                        } else {
-                            o.tbuf.bytes[o.tbuf.len] = 58;
-                            o.tbuf.len = o.tbuf.len + 1;
-                            let pv2: u64 = s.port;
-                            let pd2: [u8; 8] = [0u8; 8];
-                            let pn2: u64 = 0;
-                            if pv2 == 0 {
-                                pd2[0] = 48;
-                                pn2 = 1;
-                            } else {
-                                let tmp2: [u8; 8] = [0u8; 8];
-                                let tn2: u64 = 0;
-                                while pv2 > 0 {
-                                    tmp2[tn2] = 48 + (pv2 % 10);
-                                    tn2 = tn2 + 1;
-                                    pv2 = pv2 / 10;
-                                }
-                                while tn2 > 0 {
-                                    tn2 = tn2 - 1;
-                                    pd2[pn2] = tmp2[tn2];
-                                    pn2 = pn2 + 1;
-                                }
-                            };
-                            let pi2: u64 = 0;
-                            while pi2 < pn2 {
-                                o.tbuf.bytes[o.tbuf.len] = pd2[pi2];
-                                o.tbuf.len = o.tbuf.len + 1;
-                                pi2 = pi2 + 1;
-                            }
-                        };
-                    } else {
-                        let hi2: u64 = 0;
-                        while hi2 < s.host_len {
-                            o.tbuf.bytes[o.tbuf.len] = s.host[hi2];
-                            o.tbuf.len = o.tbuf.len + 1;
-                            hi2 = hi2 + 1;
-                        }
-                        o.tbuf.bytes[o.tbuf.len] = 58;
-                        o.tbuf.len = o.tbuf.len + 1;
-                        let pv: u64 = s.port;
-                        let pd: [u8; 8] = [0u8; 8];
-                        let pn: u64 = 0;
-                        if pv == 0 {
-                            pd[0] = 48;
-                            pn = 1;
-                        } else {
-                            let tmp: [u8; 8] = [0u8; 8];
-                            let tn: u64 = 0;
-                            while pv > 0 {
-                                tmp[tn] = 48 + (pv % 10);
-                                tn = tn + 1;
-                                pv = pv / 10;
-                            }
-                            while tn > 0 {
-                                tn = tn - 1;
-                                pd[pn] = tmp[tn];
-                                pn = pn + 1;
-                            }
-                        };
-                        let pi: u64 = 0;
-                        while pi < pn {
-                            o.tbuf.bytes[o.tbuf.len] = pd[pi];
-                            o.tbuf.len = o.tbuf.len + 1;
-                            pi = pi + 1;
-                        }
-                    };
-                    o.tbuf.bytes[o.tbuf.len] = 47;
-                    o.tbuf.len = o.tbuf.len + 1;
-                    let i: u64 = 0;
-                    while i < o.resbuf.len {
-                        if o.tbuf.len + 1 < 8320 {
-                            o.tbuf.bytes[o.tbuf.len] = o.resbuf.bytes[i];
-                            o.tbuf.len = o.tbuf.len + 1;
-                        };
-                        i = i + 1;
-                    }
-                    o.tbuf.bytes[o.tbuf.len] = 47;
-                    o.tbuf.len = o.tbuf.len + 1;
-                    let q_ptr: ptr = PTR_NULL();
-                    let q_len: u64 = 0;
-                    if sa_http_server_req_get_query_v2(req, &q_ptr, &q_len) != 0 {
-                        q_len = 0;
-                    };
-                    if q_len > 0 {
-                        if o.tbuf.len + 1 + q_len <= 8320 {
-                            o.tbuf.bytes[o.tbuf.len] = 63;
-                            o.tbuf.len = o.tbuf.len + 1;
-                            let j: u64 = 0;
-                            while j < q_len {
-                                o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(q_ptr, j);
-                                o.tbuf.len = o.tbuf.len + 1;
-                                j = j + 1;
-                            }
-                        };
-                    };
-                    let loc_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
-                    let resp: ptr = PTR_NULL();
-                    o.status = 301;
-                    if sa_http_server_resp_new_v2(req, 301, &resp) == 0 {
-                        sa_http_server_resp_add_header_v2(resp, STR_PTR("location"), STR_LEN("location"), loc_ptr, o.tbuf.len);
-                        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-                        if is_head {
-                            sa_http_server_resp_send_head_v2(resp, STR_LEN("moved permanently\n"), 5000);
-                            o.body_bytes = 0;
-                        } else {
-                            if sa_http_server_resp_send_v2(resp, STR_PTR("moved permanently\n"), STR_LEN("moved permanently\n"), 5000) == 0 {
-                                o.body_bytes = STR_LEN("moved permanently\n");
-                            };
-                        };
-                        sa_http_server_resp_free_v2(resp);
-                    };
-                    return;
-                };
-            };
-        };
-    };
     // --- existence, with the directory-index fallback ---
     let file_len: u64 = 0;
     if sa_std_fs_len(cand_ptr, cand_len, &file_len) != 0 {
         if need_index {
-            // Directory in slash form with no index file is a
-            // 403 (nginx parity), not a 404: the directory
-            // exists, only the index is missing. Directory-ness
-            // is probed as dir + "/." exactly like the 301
-            // redirect above (stat succeeds only for
-            // directories; ENOTDIR for a regular file addressed
-            // in slash form, ENOENT for a missing path -- both
-            // stay 404). The directory part is cand minus the
-            // appended "/" + index.
-            let dir_len: u64 = cand_len - s.index_len - 1;
-            if dir_len + 2 <= 8960 {
-                o.cand[dir_len] = 47;
-                o.cand[dir_len + 1] = 46;
-                let probe_len: u64 = 0;
-                if sa_std_fs_len(cand_ptr, dir_len + 2, &probe_len) == 0 {
-                    o.status = 403;
-                    o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
-                    return;
-                };
-            };
             o.status = 404;
-            o.body_bytes = send_simple_h(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"), is_head);
+            o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
             return;
         };
-        // Directory without a trailing slash is answered 301
-        // above; this retry remains only as a guard if fs_len
-        // semantics ever stop reporting directories.
+        // Maybe a directory addressed without a trailing slash:
+        // retry with /<index> appended (served directly; M0 does
+        // not issue nginx's 301 -- registered in the delivery doc).
         let saved: u64 = cand_len;
         o.cand[cand_len] = 47;
         cand_len = cand_len + 1;
@@ -885,28 +417,9 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         }
         if sa_std_fs_len(cand_ptr, cand_len, &file_len) != 0 {
             o.status = 404;
-            o.body_bytes = send_simple_h(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"), is_head);
+            o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
             return;
         };
-    };
-    // --- POST on an existing static resource is a 405
-    // (nginx parity): the method gate above admits POST so
-    // directory redirects (301), missing files (404) and
-    // index-less directories (403) answer first; an existing
-    // file (or directory index) rejects POST here, before
-    // conditionals and Range.
-    if is_post {
-        let resp: ptr = PTR_NULL();
-        o.status = 405;
-        if sa_http_server_resp_new_v2(req, 405, &resp) == 0 {
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("allow"), STR_LEN("allow"), STR_PTR("GET, HEAD"), STR_LEN("GET, HEAD"));
-            if sa_http_server_resp_send_v2(resp, STR_PTR("method not allowed\n"), STR_LEN("method not allowed\n"), 5000) == 0 {
-                o.body_bytes = STR_LEN("method not allowed\n");
-            };
-            sa_http_server_resp_free_v2(resp);
-        };
-        return;
     };
     // --- content type by extension ---
     // Filled into the slot's persistent mimebuf
@@ -914,317 +427,6 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // MimeType literal materialized on the heap per request.
     webpath_mime(cand_ptr, cand_len, &o.mimebuf);
     let mime_ptr: ptr = PTR_BYTE_ADD(&o.mimebuf.bytes, 0);
-    // --- Conditional requests (segment S, nginx parity) ---
-    // ETag is the nginx form: quoted lowercase hex of
-    // mtime and size ("<mtime hex>-<size hex>"). Last-Modified
-    // is the mtime as IMF-fixdate. Evaluation order follows
-    // RFC 9110 13.2.2: If-Match, then If-Unmodified-Since
-    // (only without If-Match), then If-None-Match, then
-    // If-Modified-Since (only without If-None-Match). The
-    // static face serves GET/HEAD (POST answered 405 above,
-    // after existence), so a matched If-None-Match answers
-    // 304. IMF-fixdate is the
-    // only date form parsed; other forms are ignored like an
-    // invalid date (registered residual). Conditionals are
-    // evaluated before Range (304/412 win over 206/416).
-    let mtime: i64 = -1;
-    let mh: u64 = 0;
-    if sa_std_fs_metadata(cand_ptr, cand_len, &mh) == 0 {
-        mtime = sa_fs_metadata_st_mtime(mh);
-        sa_std_fs_metadata_free(mh);
-    };
-    let has_mtime: bool = mtime >= 0;
-    if has_mtime {
-        o.etag_len = 0;
-        o.etag[o.etag_len] = 34;
-        o.etag_len = o.etag_len + 1;
-        cond_hex_into(mtime as u64, o);
-        o.etag[o.etag_len] = 45;
-        o.etag_len = o.etag_len + 1;
-        cond_hex_into(file_len, o);
-        o.etag[o.etag_len] = 34;
-        o.etag_len = o.etag_len + 1;
-        cond_imf_format(mtime as u64, o);
-        let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
-        let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
-        let ch_ptr: ptr = PTR_NULL();
-        let ch_len: u64 = 0;
-        let has_im: bool = sa_http_server_req_get_header(req, STR_PTR("if-match"), STR_LEN("if-match"), &ch_ptr, &ch_len) == 0;
-        let im_ok: bool = true;
-        if has_im {
-            im_ok = cond_etag_list_match(ch_ptr, ch_len, o, false);
-        };
-        if has_im {
-            if im_ok == false {
-                o.status = 412;
-                o.body_bytes = send_simple_h(req, 412, STR_PTR("precondition failed\n"), STR_LEN("precondition failed\n"), is_head);
-                return;
-            };
-        };
-        if has_im == false {
-            if sa_http_server_req_get_header(req, STR_PTR("if-unmodified-since"), STR_LEN("if-unmodified-since"), &ch_ptr, &ch_len) == 0 {
-                let iums: i64 = 0;
-                if cond_imf_parse(ch_ptr, ch_len, &iums) {
-                    if mtime > iums {
-                        o.status = 412;
-                        o.body_bytes = send_simple_h(req, 412, STR_PTR("precondition failed\n"), STR_LEN("precondition failed\n"), is_head);
-                        return;
-                    };
-                };
-            };
-        };
-        let has_inm: bool = sa_http_server_req_get_header(req, STR_PTR("if-none-match"), STR_LEN("if-none-match"), &ch_ptr, &ch_len) == 0;
-        let not_modified: bool = false;
-        if has_inm {
-            not_modified = cond_etag_list_match(ch_ptr, ch_len, o, true);
-        } else {
-            if sa_http_server_req_get_header(req, STR_PTR("if-modified-since"), STR_LEN("if-modified-since"), &ch_ptr, &ch_len) == 0 {
-                let ims: i64 = 0;
-                if cond_imf_parse(ch_ptr, ch_len, &ims) {
-                    if mtime <= ims { not_modified = true; };
-                };
-            };
-        };
-        if not_modified {
-            let resp: ptr = PTR_NULL();
-            o.status = 304;
-            if sa_http_server_resp_new_v2(req, 304, &resp) != 0 {
-                o.status = 500;
-                return;
-            };
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
-            sa_http_server_resp_send_head_v2(resp, 0, 5000);
-            sa_http_server_resp_free_v2(resp);
-            o.body_bytes = 0;
-            return;
-        };
-    };
-    // --- Range (segment Q, nginx parity): single-range only.
-    // Parses "bytes=a-b" / "bytes=a-" / "bytes=-n". Invalid
-    // syntax (wrong unit, comma/multi-range, non-digits,
-    // a>b, both sides empty) is ignored -> plain 200, matching
-    // RFC 9110 invalid-range handling. Unsatisfiable (start
-    // at/past EOF, zero suffix, empty file) -> 416. Multi-range
-    // multipart is a registered residual. If-Range gates the
-    // parsed range below: a validator mismatch (strong etag
-    // comparison, or an IMF-fixdate earlier than the mtime)
-    // ignores Range entirely, answering the plain 200.
-    let has_range: bool = false;
-    let range_unsat: bool = false;
-    let r_start: u64 = 0;
-    let r_end: u64 = 0;
-    let rg_ptr: ptr = PTR_NULL();
-    let rg_len: u64 = 0;
-    if sa_http_server_req_get_header(req, STR_PTR("range"), STR_LEN("range"), &rg_ptr, &rg_len) == 0 {
-        if rg_len >= 7 {
-            let unit_ok: bool = true;
-            let ub_ptr: ptr = STR_PTR("bytes=");
-            let ui: u64 = 0;
-            while ui < 6 {
-                let c: u8 = PTR_BYTE_AT(rg_ptr, ui);
-                let lc: u8 = c;
-                if c >= 65 {
-                    if c <= 90 {
-                        lc = c + 32;
-                    };
-                };
-                if lc != PTR_BYTE_AT(ub_ptr, ui) {
-                    unit_ok = false;
-                };
-                ui = ui + 1;
-            }
-            if unit_ok {
-                let dash: i64 = -1;
-                let bad: bool = false;
-                let i: u64 = 6;
-                while i < rg_len {
-                    let c: u8 = PTR_BYTE_AT(rg_ptr, i);
-                    if c == 45 {
-                        if dash >= 0 {
-                            bad = true;
-                        };
-                        dash = i as i64;
-                    } else {
-                        if c == 44 {
-                            bad = true;
-                        } else {
-                            if c < 48 {
-                                bad = true;
-                            };
-                            if c > 57 {
-                                bad = true;
-                            };
-                        };
-                    };
-                    i = i + 1;
-                }
-                if dash >= 6 {
-                    if !bad {
-                        let dpos: u64 = dash as u64;
-                        let left_n: u64 = dpos - 6;
-                        let right_n: u64 = rg_len - dpos - 1;
-                        if left_n + right_n > 0 {
-                            let lv: u64 = 0;
-                            let j: u64 = 6;
-                            while j < dpos {
-                                if lv < 1000000000000000000 {
-                                    lv = lv * 10 + (PTR_BYTE_AT(rg_ptr, j) - 48) as u64;
-                                };
-                                j = j + 1;
-                            }
-                            let rv: u64 = 0;
-                            let k: u64 = dpos + 1;
-                            while k < rg_len {
-                                if rv < 1000000000000000000 {
-                                    rv = rv * 10 + (PTR_BYTE_AT(rg_ptr, k) - 48) as u64;
-                                };
-                                k = k + 1;
-                            }
-                            if left_n == 0 {
-                                // suffix form: last rv bytes
-                                if rv == 0 {
-                                    range_unsat = true;
-                                } else {
-                                    if file_len == 0 {
-                                        range_unsat = true;
-                                    } else {
-                                        has_range = true;
-                                        if rv >= file_len {
-                                            r_start = 0;
-                                        } else {
-                                            r_start = file_len - rv;
-                                        };
-                                        r_end = file_len - 1;
-                                    };
-                                };
-                            } else {
-                                if right_n == 0 {
-                                    if lv >= file_len {
-                                        range_unsat = true;
-                                    } else {
-                                        has_range = true;
-                                        r_start = lv;
-                                        r_end = file_len - 1;
-                                    };
-                                } else {
-                                    if lv <= rv {
-                                        if lv >= file_len {
-                                            range_unsat = true;
-                                        } else {
-                                            has_range = true;
-                                            r_start = lv;
-                                            if rv >= file_len {
-                                                r_end = file_len - 1;
-                                            } else {
-                                                r_end = rv;
-                                            };
-                                        };
-                                    };
-                                };
-                            };
-                        };
-                    };
-                };
-            };
-        };
-    };
-    // --- If-Range gate (segment S fix): with Range present, a
-    // mismatched If-Range validator ignores Range (plain 200,
-    // including would-be 416). Etag form (quoted or W/...)
-    // uses strong comparison, so a weak etag never matches;
-    // date form matches when the mtime is not after the date.
-    // Any other value (including a missing mtime) mismatches.
-    let range_active: bool = false;
-    if has_range { range_active = true; };
-    if range_unsat { range_active = true; };
-    if range_active {
-        let ir_ptr: ptr = PTR_NULL();
-        let ir_len: u64 = 0;
-        if sa_http_server_req_get_header(req, STR_PTR("if-range"), STR_LEN("if-range"), &ir_ptr, &ir_len) == 0 {
-            let ir_match: bool = false;
-            if has_mtime {
-                if ir_len >= 1 {
-                    let c0: u8 = PTR_BYTE_AT(ir_ptr, 0);
-                    let etag_form: bool = false;
-                    if c0 == 34 { etag_form = true; };
-                    if c0 == 87 {
-                        if ir_len >= 2 {
-                            if PTR_BYTE_AT(ir_ptr, 1) == 47 { etag_form = true; };
-                        };
-                    };
-                    if etag_form {
-                        ir_match = cond_etag_list_match(ir_ptr, ir_len, o, false);
-                    } else {
-                        let irt: i64 = 0;
-                        if cond_imf_parse(ir_ptr, ir_len, &irt) {
-                            if mtime <= irt { ir_match = true; };
-                        };
-                    };
-                };
-            };
-            if ir_match == false {
-                has_range = false;
-                range_unsat = false;
-            };
-        };
-    };
-    // Content-Range text in tbuf when needed:
-    // "bytes S-E/L" for 206, "bytes */L" for 416.
-    if has_range {
-        o.tbuf.len = 0;
-        let pre_ptr: ptr = STR_PTR("bytes ");
-        let pi: u64 = 0;
-        while pi < 6 {
-            o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(pre_ptr, pi);
-            o.tbuf.len = o.tbuf.len + 1;
-            pi = pi + 1;
-        }
-        let dt = DecText { bytes: [0u8; 20], len: 0 };
-        dec_u64_into(r_start, &dt);
-        let di: u64 = 0;
-        while di < dt.len {
-            o.tbuf.bytes[o.tbuf.len] = dt.bytes[di];
-            o.tbuf.len = o.tbuf.len + 1;
-            di = di + 1;
-        }
-        o.tbuf.bytes[o.tbuf.len] = 45;
-        o.tbuf.len = o.tbuf.len + 1;
-        dec_u64_into(r_end, &dt);
-        di = 0;
-        while di < dt.len {
-            o.tbuf.bytes[o.tbuf.len] = dt.bytes[di];
-            o.tbuf.len = o.tbuf.len + 1;
-            di = di + 1;
-        }
-        o.tbuf.bytes[o.tbuf.len] = 47;
-        o.tbuf.len = o.tbuf.len + 1;
-        dec_u64_into(file_len, &dt);
-        di = 0;
-        while di < dt.len {
-            o.tbuf.bytes[o.tbuf.len] = dt.bytes[di];
-            o.tbuf.len = o.tbuf.len + 1;
-            di = di + 1;
-        }
-    };
-    if range_unsat {
-        o.tbuf.len = 0;
-        let pre2_ptr: ptr = STR_PTR("bytes */");
-        let pi: u64 = 0;
-        while pi < 8 {
-            o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(pre2_ptr, pi);
-            o.tbuf.len = o.tbuf.len + 1;
-            pi = pi + 1;
-        }
-        let dt = DecText { bytes: [0u8; 20], len: 0 };
-        dec_u64_into(file_len, &dt);
-        let di: u64 = 0;
-        while di < dt.len {
-            o.tbuf.bytes[o.tbuf.len] = dt.bytes[di];
-            o.tbuf.len = o.tbuf.len + 1;
-            di = di + 1;
-        }
-    };
     // --- HEAD: headers only, no body bytes on the wire ---
     // G1 backfilled in M1: the std server face now has a
     // header-only send shape (sa_http_server_resp_send_head_v2),
@@ -1233,43 +435,13 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // of its three candidates (measured in docs/M0_DELIVERY.md).
     if is_head {
         let resp: ptr = PTR_NULL();
-        if range_unsat {
-            o.status = 416;
-            if sa_http_server_resp_new_v2(req, 416, &resp) != 0 {
-                o.status = 500;
-                return;
-            };
-            let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
-            sa_http_server_resp_send_head_v2(resp, STR_LEN("range not satisfiable\n"), 5000);
-            sa_http_server_resp_free_v2(resp);
-            o.body_bytes = 0;
-            return;
-        };
         o.status = 200;
-        let head_len: u64 = file_len;
-        if has_range {
-            o.status = 206;
-            head_len = r_end - r_start + 1;
-        };
-        if sa_http_server_resp_new_v2(req, o.status, &resp) != 0 {
+        if sa_http_server_resp_new_v2(req, 200, &resp) != 0 {
             o.status = 500;
             return;
         };
         sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), mime_ptr, o.mimebuf.len);
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
-        if has_mtime {
-            let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
-            let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
-        };
-        if has_range {
-            let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
-        };
-        if sa_http_server_resp_send_head_v2(resp, head_len, 5000) != 0 {
+        if sa_http_server_resp_send_head_v2(resp, file_len, 5000) != 0 {
             o.body_bytes = 0;
         };
         sa_http_server_resp_free_v2(resp);
@@ -1288,27 +460,10 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     // The descriptor is the fs handle's borrowed raw fd
     // (sa_std_fd_as_raw); the handle stays the owner and is
     // closed after the send.
-    if range_unsat {
-        let resp: ptr = PTR_NULL();
-        o.status = 416;
-        if sa_http_server_resp_new_v2(req, 416, &resp) != 0 {
-            o.status = 500;
-            o.body_bytes = 0;
-            return;
-        };
-        let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
-        if sa_http_server_resp_send_v2(resp, STR_PTR("range not satisfiable\n"), STR_LEN("range not satisfiable\n"), 5000) == 0 {
-            o.body_bytes = STR_LEN("range not satisfiable\n");
-        };
-        sa_http_server_resp_free_v2(resp);
-        return;
-    };
     let fh: u64 = 0;
     if sa_std_fs_open_read(cand_ptr, cand_len, &fh) != 0 {
         o.status = 404;
-        o.body_bytes = send_simple_h(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"), is_head);
+        o.body_bytes = send_simple(req, 404, STR_PTR("not found\n"), STR_LEN("not found\n"));
         return;
     };
     let raw_fd: i32 = -1;
@@ -1319,36 +474,18 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         return;
     };
     let resp: ptr = PTR_NULL();
-    o.status = 200;
-    let send_off: u64 = 0;
-    let send_len: u64 = file_len;
-    if has_range {
-        o.status = 206;
-        send_off = r_start;
-        send_len = r_end - r_start + 1;
-    };
-    if sa_http_server_resp_new_v2(req, o.status, &resp) != 0 {
+    if sa_http_server_resp_new_v2(req, 200, &resp) != 0 {
         sa_fs_file_close(fh);
         o.status = 500;
         o.body_bytes = 0;
         return;
     };
     sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), mime_ptr, o.mimebuf.len);
-    sa_http_server_resp_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
-    if has_mtime {
-        let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
-        let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
-    };
-    if has_range {
-        let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
-    };
     let sent: u64 = 0;
-    let fst: u32 = sa_http_server_resp_send_file_v2(resp, raw_fd as i64, send_off, send_len, 5000, &sent);
+    let fst: u32 = sa_http_server_resp_send_file_v2(resp, raw_fd as i64, 0, file_len, 5000, &sent);
     sa_http_server_resp_free_v2(resp);
     sa_fs_file_close(fh);
+    o.status = 200;
     o.body_bytes = sent;
     if fst == 8 {
         // Platform without sendfile: the face sent NOTHING, so
@@ -1575,19 +712,19 @@ fn conn_slot_new(idx: u64) -> *ConnSlot {
             path: [0u8; 1024], path_len: 0,
             ua: [0u8; 256], ua_len: 0,
             remote: [0u8; 64], remote_len: 0,
-            resbuf: ResolvedPath { bytes: [0u8; 8192], len: 0, ended_with_slash: false },
-            decbuf: DecodedPath { bytes: [0u8; 8192], len: 0 },
+            resbuf: ResolvedPath { bytes: [0u8; 1024], len: 0, ended_with_slash: false },
+            decbuf: DecodedPath { bytes: [0u8; 1024], len: 0 },
             mimebuf: MimeType { bytes: [0u8; 40], len: 0 },
             acl_oct: Ipv4Octets { a: 0, b: 0, c: 0, d: 0 },
             acl_end: U64Box { value: 0 },
             acl_pos: U64Box { value: 0 },
             acl_v: U64Box { value: 0 },
-            cand: [0u8; 8960],
-            tbuf: TextBuf { bytes: [0u8; 8320], len: 0 },
+            cand: [0u8; 1400],
+            tbuf: TextBuf { bytes: [0u8; 1600], len: 0 },
             px: proxy_scratch_new(),
             pres: ProxyResult { status: 0, body_bytes: 0 },
             pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
-            chunk: [0u8; 4096], etag: [0u8; 48], etag_len: 0, lm: [0u8; 32], lm_len: 0,
+            chunk: [0u8; 4096],
         },
         trapped: false, trap_code: 0,
         handle: 0, busy: false, started: 0, seq: 0,
@@ -2128,19 +1265,19 @@ fn worker_state_new(idx: u64) -> *WorkerState {
             path: [0u8; 1024], path_len: 0,
             ua: [0u8; 256], ua_len: 0,
             remote: [0u8; 64], remote_len: 0,
-            resbuf: ResolvedPath { bytes: [0u8; 8192], len: 0, ended_with_slash: false },
-            decbuf: DecodedPath { bytes: [0u8; 8192], len: 0 },
+            resbuf: ResolvedPath { bytes: [0u8; 1024], len: 0, ended_with_slash: false },
+            decbuf: DecodedPath { bytes: [0u8; 1024], len: 0 },
             mimebuf: MimeType { bytes: [0u8; 40], len: 0 },
             acl_oct: Ipv4Octets { a: 0, b: 0, c: 0, d: 0 },
             acl_end: U64Box { value: 0 },
             acl_pos: U64Box { value: 0 },
             acl_v: U64Box { value: 0 },
-            cand: [0u8; 8960],
-            tbuf: TextBuf { bytes: [0u8; 8320], len: 0 },
+            cand: [0u8; 1400],
+            tbuf: TextBuf { bytes: [0u8; 1600], len: 0 },
             px: proxy_scratch_new(),
             pres: ProxyResult { status: 0, body_bytes: 0 },
             pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
-            chunk: [0u8; 4096], etag: [0u8; 48], etag_len: 0, lm: [0u8; 32], lm_len: 0,
+            chunk: [0u8; 4096],
         },
         records: [first; 32], log_seq: AtomicUsize::new(0), log_done: AtomicUsize::new(0),
     }));
