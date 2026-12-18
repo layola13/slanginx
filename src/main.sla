@@ -1387,7 +1387,7 @@ fn conn_slot_new(idx: u64) -> *ConnSlot {
             px: proxy_scratch_new(),
             pres: ProxyResult { status: 0, body_bytes: 0 },
             pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
-            chunk: [0u8; 4096],
+            chunk: [0u8; 4096], etag: [0u8; 48], etag_len: 0, lm: [0u8; 32], lm_len: 0,
         },
         trapped: false, trap_code: 0,
         handle: 0, busy: false, started: 0, seq: 0,
@@ -1940,7 +1940,7 @@ fn worker_state_new(idx: u64) -> *WorkerState {
             px: proxy_scratch_new(),
             pres: ProxyResult { status: 0, body_bytes: 0 },
             pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
-            chunk: [0u8; 4096],
+            chunk: [0u8; 4096], etag: [0u8; 48], etag_len: 0, lm: [0u8; 32], lm_len: 0,
         },
         records: [first; 32], log_seq: AtomicUsize::new(0), log_done: AtomicUsize::new(0),
     }));
