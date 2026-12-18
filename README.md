@@ -92,8 +92,6 @@ Still open:
 - **D5 — referee quirk**: repeating `PTR_BYTE_ADD(&local, 0)`
   inline at several call sites traps UseAfterMove; the house
   idiom binds the pointer once. Repro in `docs/repro/`.
-- Directory requested without a trailing slash is served its
-  index directly; nginx's 301 redirect is not issued.
 - TLS/HTTP2 termination, rate limiting and caching remain
   later milestones (M2–M3 on the planning page), as is the
   VM-plugin extension model.
