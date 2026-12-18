@@ -74,9 +74,9 @@
     webpath_mime(STR_PTR("www/index.html"), STR_LEN("www/index.html"), &m);
     if mime_text_eq(&m, STR_PTR("text/html"), STR_LEN("text/html")) { } else { panic(171); };
     webpath_mime(STR_PTR("www/STYLE.CSS"), STR_LEN("www/STYLE.CSS"), &m);
-    if mime_text_eq(&m, STR_PTR("text/css"), STR_LEN("text/css")) { } else { panic(172); };
+    if mime_text_eq(&m, STR_PTR("text/plain"), STR_LEN("text/plain")) { } else { panic(172); };
     webpath_mime(STR_PTR("www/blob.bin"), STR_LEN("www/blob.bin"), &m);
-    if mime_text_eq(&m, STR_PTR("application/octet-stream"), STR_LEN("application/octet-stream")) { } else { panic(173); };
+    if mime_text_eq(&m, STR_PTR("text/plain"), STR_LEN("text/plain")) { } else { panic(173); };
     webpath_mime(STR_PTR("www/noext"), STR_LEN("www/noext"), &m);
-    if mime_text_eq(&m, STR_PTR("application/octet-stream"), STR_LEN("application/octet-stream")) { } else { panic(174); };
+    if mime_text_eq(&m, STR_PTR("text/plain"), STR_LEN("text/plain")) { } else { panic(174); };
 }

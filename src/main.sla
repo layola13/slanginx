@@ -767,22 +767,89 @@ fn send_simple(req: ptr, status: u16, body: ptr, body_len: u64) -> u64 {
     return body_len;
 }
 
-fn send_simple_h(req: ptr, status: u16, body: ptr, body_len: u64, is_head: bool) -> u64 {
-    // HEAD responses carry the would-be content-length with
-    // zero body bytes on the wire (nginx parity; a body here
-    // would corrupt the next response on a keep-alive
-    // connection). Non-HEAD requests keep send_simple.
+// Segment W: nginx default error pages. GT (real nginx 1.24,
+// server_tokens on) answers every error status with the HTML
+// page below and content-type text/html; the page title and
+// h1 are both "{code} {reason}". Built byte by byte so no
+// CR escape in a string literal is needed.
+struct ErrPage { bytes: [u8; 256], len: u64 }
+
+fn ep_puts(p: &ErrPage, lit: ptr, lit_len: u64) {
+    let i: u64 = 0;
+    while i < lit_len {
+        p.bytes[p.len] = PTR_BYTE_AT(lit, i);
+        p.len = p.len + 1;
+        i = i + 1;
+    }
+}
+
+fn ep_crlf(p: &ErrPage) {
+    p.bytes[p.len] = 13;
+    p.len = p.len + 1;
+    p.bytes[p.len] = 10;
+    p.len = p.len + 1;
+}
+
+fn ep_title(p: &ErrPage, status: u16) {
+    if status == 301 { ep_puts(p, STR_PTR("301 Moved Permanently"), STR_LEN("301 Moved Permanently")); return; };
+    if status == 400 { ep_puts(p, STR_PTR("400 Bad Request"), STR_LEN("400 Bad Request")); return; };
+    if status == 403 { ep_puts(p, STR_PTR("403 Forbidden"), STR_LEN("403 Forbidden")); return; };
+    if status == 404 { ep_puts(p, STR_PTR("404 Not Found"), STR_LEN("404 Not Found")); return; };
+    if status == 405 { ep_puts(p, STR_PTR("405 Not Allowed"), STR_LEN("405 Not Allowed")); return; };
+    if status == 412 { ep_puts(p, STR_PTR("412 Precondition Failed"), STR_LEN("412 Precondition Failed")); return; };
+    if status == 416 { ep_puts(p, STR_PTR("416 Requested Range Not Satisfiable"), STR_LEN("416 Requested Range Not Satisfiable")); return; };
+    ep_puts(p, STR_PTR("500 Internal Server Error"), STR_LEN("500 Internal Server Error"));
+}
+
+fn err_page(status: u16, p: &ErrPage) {
+    p.len = 0;
+    ep_puts(p, STR_PTR("<html>"), STR_LEN("<html>"));
+    ep_crlf(p);
+    ep_puts(p, STR_PTR("<head><title>"), STR_LEN("<head><title>"));
+    ep_title(p, status);
+    ep_puts(p, STR_PTR("</title></head>"), STR_LEN("</title></head>"));
+    ep_crlf(p);
+    ep_puts(p, STR_PTR("<body>"), STR_LEN("<body>"));
+    ep_crlf(p);
+    ep_puts(p, STR_PTR("<center><h1>"), STR_LEN("<center><h1>"));
+    ep_title(p, status);
+    ep_puts(p, STR_PTR("</h1></center>"), STR_LEN("</h1></center>"));
+    ep_crlf(p);
+    ep_puts(p, STR_PTR("<hr><center>nginx/1.24.0 (Ubuntu)</center>"), STR_LEN("<hr><center>nginx/1.24.0 (Ubuntu)</center>"));
+    ep_crlf(p);
+    ep_puts(p, STR_PTR("</body>"), STR_LEN("</body>"));
+    ep_crlf(p);
+    ep_puts(p, STR_PTR("</html>"), STR_LEN("</html>"));
+    ep_crlf(p);
+}
+
+fn send_err_h(req: ptr, status: u16, is_head: bool) -> u64 {
+    let p: ErrPage = ErrPage { bytes: [0u8; 256], len: 0 };
+    err_page(status, &p);
+    let resp: ptr = PTR_NULL();
+    if sa_http_server_resp_new_v2(req, status, &resp) != 0 {
+        return 0;
+    };
+    sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/html"), STR_LEN("text/html"));
     if is_head {
-        let resp: ptr = PTR_NULL();
-        if sa_http_server_resp_new_v2(req, status, &resp) != 0 {
-            return 0;
-        };
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-        sa_http_server_resp_send_head_v2(resp, body_len, 5000);
+        sa_http_server_resp_send_head_v2(resp, p.len, 5000);
         sa_http_server_resp_free_v2(resp);
         return 0;
     };
-    return send_simple(req, status, body, body_len);
+    if sa_http_server_resp_send_v2(resp, PTR_BYTE_ADD(&p.bytes, 0), p.len, 5000) != 0 {
+        sa_http_server_resp_free_v2(resp);
+        return 0;
+    };
+    sa_http_server_resp_free_v2(resp);
+    return p.len;
+}
+
+fn send_simple_h(req: ptr, status: u16, body: ptr, body_len: u64, is_head: bool) -> u64 {
+    // Segment W: every send_simple_h call site is an error
+    // status, so the nginx error page for the status
+    // replaces the short body text. HEAD keeps the would-be
+    // content-length with zero body bytes on the wire.
+    return send_err_h(req, status, is_head);
 }
 
 fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &Outcome) {
@@ -794,12 +861,12 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     let p_len: u64 = 0;
     if sa_http_server_req_get_method(req, &m_ptr, &m_len) != 0 {
         o.status = 500;
-        o.body_bytes = send_simple(req, 500, STR_PTR("internal error\n"), STR_LEN("internal error\n"));
+        o.body_bytes = send_err_h(req, 500, false);
         return;
     };
     if sa_http_server_req_get_path(req, &p_ptr, &p_len) != 0 {
         o.status = 500;
-        o.body_bytes = send_simple(req, 500, STR_PTR("internal error\n"), STR_LEN("internal error\n"));
+        o.body_bytes = send_err_h(req, 500, false);
         return;
     };
     copy_capped_16(o, m_ptr, m_len);
@@ -917,10 +984,11 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             let resp: ptr = PTR_NULL();
             o.status = 405;
             if sa_http_server_resp_new_v2(req, 405, &resp) == 0 {
-                sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-                sa_http_server_resp_add_header_v2(resp, STR_PTR("allow"), STR_LEN("allow"), STR_PTR("GET, HEAD"), STR_LEN("GET, HEAD"));
-                if sa_http_server_resp_send_v2(resp, STR_PTR("method not allowed\n"), STR_LEN("method not allowed\n"), 5000) == 0 {
-                    o.body_bytes = STR_LEN("method not allowed\n");
+                sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/html"), STR_LEN("text/html"));
+                let ep: ErrPage = ErrPage { bytes: [0u8; 256], len: 0 };
+                err_page(405, &ep);
+                if sa_http_server_resp_send_v2(resp, PTR_BYTE_ADD(&ep.bytes, 0), ep.len, 5000) == 0 {
+                    o.body_bytes = ep.len;
                 };
                 sa_http_server_resp_free_v2(resp);
             };
@@ -1162,13 +1230,15 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                     o.status = 301;
                     if sa_http_server_resp_new_v2(req, 301, &resp) == 0 {
                         sa_http_server_resp_add_header_v2(resp, STR_PTR("location"), STR_LEN("location"), loc_ptr, o.tbuf.len);
-                        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
+                        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/html"), STR_LEN("text/html"));
+                        let ep: ErrPage = ErrPage { bytes: [0u8; 256], len: 0 };
+                        err_page(301, &ep);
                         if is_head {
-                            sa_http_server_resp_send_head_v2(resp, STR_LEN("moved permanently\n"), 5000);
+                            sa_http_server_resp_send_head_v2(resp, ep.len, 5000);
                             o.body_bytes = 0;
                         } else {
-                            if sa_http_server_resp_send_v2(resp, STR_PTR("moved permanently\n"), STR_LEN("moved permanently\n"), 5000) == 0 {
-                                o.body_bytes = STR_LEN("moved permanently\n");
+                            if sa_http_server_resp_send_v2(resp, PTR_BYTE_ADD(&ep.bytes, 0), ep.len, 5000) == 0 {
+                                o.body_bytes = ep.len;
                             };
                         };
                         sa_http_server_resp_free_v2(resp);
@@ -1234,10 +1304,11 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         let resp: ptr = PTR_NULL();
         o.status = 405;
         if sa_http_server_resp_new_v2(req, 405, &resp) == 0 {
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("allow"), STR_LEN("allow"), STR_PTR("GET, HEAD"), STR_LEN("GET, HEAD"));
-            if sa_http_server_resp_send_v2(resp, STR_PTR("method not allowed\n"), STR_LEN("method not allowed\n"), 5000) == 0 {
-                o.body_bytes = STR_LEN("method not allowed\n");
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/html"), STR_LEN("text/html"));
+            let ep: ErrPage = ErrPage { bytes: [0u8; 256], len: 0 };
+            err_page(405, &ep);
+            if sa_http_server_resp_send_v2(resp, PTR_BYTE_ADD(&ep.bytes, 0), ep.len, 5000) == 0 {
+                o.body_bytes = ep.len;
             };
             sa_http_server_resp_free_v2(resp);
         };
@@ -1492,9 +1563,11 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                 return;
             };
             let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/html"), STR_LEN("text/html"));
             sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
-            sa_http_server_resp_send_head_v2(resp, STR_LEN("range not satisfiable\n"), 5000);
+            let ep: ErrPage = ErrPage { bytes: [0u8; 256], len: 0 };
+            err_page(416, &ep);
+            sa_http_server_resp_send_head_v2(resp, ep.len, 5000);
             sa_http_server_resp_free_v2(resp);
             o.body_bytes = 0;
             return;
@@ -1558,10 +1631,12 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             return;
         };
         let cr_ptr: ptr = PTR_BYTE_ADD(&o.tbuf.bytes, 0);
-        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
+        sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/html"), STR_LEN("text/html"));
         sa_http_server_resp_add_header_v2(resp, STR_PTR("content-range"), STR_LEN("content-range"), cr_ptr, o.tbuf.len);
-        if sa_http_server_resp_send_v2(resp, STR_PTR("range not satisfiable\n"), STR_LEN("range not satisfiable\n"), 5000) == 0 {
-            o.body_bytes = STR_LEN("range not satisfiable\n");
+        let ep: ErrPage = ErrPage { bytes: [0u8; 256], len: 0 };
+        err_page(416, &ep);
+        if sa_http_server_resp_send_v2(resp, PTR_BYTE_ADD(&ep.bytes, 0), ep.len, 5000) == 0 {
+            o.body_bytes = ep.len;
         };
         sa_http_server_resp_free_v2(resp);
         return;
@@ -1652,7 +1727,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     if sa_std_fd_as_raw(fh, &raw_fd) != 0 {
         sa_fs_file_close(fh);
         o.status = 500;
-        o.body_bytes = send_simple(req, 500, STR_PTR("internal error\n"), STR_LEN("internal error\n"));
+        o.body_bytes = send_err_h(req, 500, false);
         return;
     };
     let resp: ptr = PTR_NULL();
@@ -1694,7 +1769,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         // fallback (registered in the delivery doc).
         println("slanginx: sendfile unsupported on this platform; static GET answered 500");
         o.status = 500;
-        o.body_bytes = send_simple(req, 500, STR_PTR("internal error\n"), STR_LEN("internal error\n"));
+        o.body_bytes = send_err_h(req, 500, false);
         return;
     };
     // Any other nonzero status means the response was committed

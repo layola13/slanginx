@@ -333,23 +333,14 @@ fn webpath_mime(path: ptr, path_len: u64, out: &MimeType) {
         i = i + 1;
     }
     if has_dot {
+        // Segment W: the GT nginx.conf carries no mime.types
+        // include, so GT answers with the three compiled-in
+        // default types only (probed: htm/css/js/png/json/
+        // jpeg all text/plain). Match the referee as
+        // configured; everything else falls to default_type.
         if ext_eq(path, path_len, dot, STR_PTR("html"), STR_LEN("html")) { mime_fill(out, STR_PTR("text/html"), STR_LEN("text/html")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("htm"), STR_LEN("htm")) { mime_fill(out, STR_PTR("text/html"), STR_LEN("text/html")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("css"), STR_LEN("css")) { mime_fill(out, STR_PTR("text/css"), STR_LEN("text/css")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("js"), STR_LEN("js")) { mime_fill(out, STR_PTR("text/javascript"), STR_LEN("text/javascript")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("mjs"), STR_LEN("mjs")) { mime_fill(out, STR_PTR("text/javascript"), STR_LEN("text/javascript")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("json"), STR_LEN("json")) { mime_fill(out, STR_PTR("application/json"), STR_LEN("application/json")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("txt"), STR_LEN("txt")) { mime_fill(out, STR_PTR("text/plain"), STR_LEN("text/plain")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("md"), STR_LEN("md")) { mime_fill(out, STR_PTR("text/markdown"), STR_LEN("text/markdown")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("png"), STR_LEN("png")) { mime_fill(out, STR_PTR("image/png"), STR_LEN("image/png")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("jpg"), STR_LEN("jpg")) { mime_fill(out, STR_PTR("image/jpeg"), STR_LEN("image/jpeg")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("jpeg"), STR_LEN("jpeg")) { mime_fill(out, STR_PTR("image/jpeg"), STR_LEN("image/jpeg")); return; };
         if ext_eq(path, path_len, dot, STR_PTR("gif"), STR_LEN("gif")) { mime_fill(out, STR_PTR("image/gif"), STR_LEN("image/gif")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("svg"), STR_LEN("svg")) { mime_fill(out, STR_PTR("image/svg+xml"), STR_LEN("image/svg+xml")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("ico"), STR_LEN("ico")) { mime_fill(out, STR_PTR("image/x-icon"), STR_LEN("image/x-icon")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("wasm"), STR_LEN("wasm")) { mime_fill(out, STR_PTR("application/wasm"), STR_LEN("application/wasm")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("xml"), STR_LEN("xml")) { mime_fill(out, STR_PTR("application/xml"), STR_LEN("application/xml")); return; };
-        if ext_eq(path, path_len, dot, STR_PTR("pdf"), STR_LEN("pdf")) { mime_fill(out, STR_PTR("application/pdf"), STR_LEN("application/pdf")); return; };
+        if ext_eq(path, path_len, dot, STR_PTR("jpg"), STR_LEN("jpg")) { mime_fill(out, STR_PTR("image/jpeg"), STR_LEN("image/jpeg")); return; };
     };
     // nginx default_type: unknown extensions answer
     // text/plain (segment V differential, blob.bin part
