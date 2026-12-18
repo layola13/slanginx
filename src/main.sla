@@ -697,66 +697,59 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                         host_len = 0;
                     };
                     if host_len > 0 {
-                        if host_len > 512 {
-                            host_len = 512;
-                        };
-                        let hi: u64 = 0;
-                        while hi < host_len {
-                            o.tbuf.bytes[o.tbuf.len] = PTR_BYTE_AT(host_ptr, hi);
-                            o.tbuf.len = o.tbuf.len + 1;
-                            hi = hi + 1;
-                        }
-                        // nginx appends :server_port when the
-                        // Host carries no port (a colon after
-                        // any closing bracket means one is
-                        // present).
-                        let has_port: bool = false;
-                        let scan_from: u64 = 0;
-                        let si: u64 = 0;
-                        while si < host_len {
-                            if PTR_BYTE_AT(host_ptr, si) == 93 {
-                                scan_from = si + 1;
-                            };
-                            si = si + 1;
-                        }
-                        let sj: u64 = scan_from;
-                        while sj < host_len {
-                            if PTR_BYTE_AT(host_ptr, sj) == 58 {
-                                has_port = true;
-                            };
-                            sj = sj + 1;
-                        }
-                        if has_port {
+                        // nginx host normalization for the
+                        // redirect: lowercase, drop any port
+                        // (server_port is appended below),
+                        // strip trailing dots; bracket form
+                        // keeps through the closing bracket.
+                        let hend: u64 = host_len;
+                        if PTR_BYTE_AT(host_ptr, 0) == 91 {
+                            let bi: u64 = 1;
+                            hend = host_len;
+                            while bi < host_len {
+                                if PTR_BYTE_AT(host_ptr, bi) == 93 {
+                                    hend = bi + 1;
+                                    bi = host_len;
+                                } else {
+                                    bi = bi + 1;
+                                }
+                            }
                         } else {
-                            o.tbuf.bytes[o.tbuf.len] = 58;
-                            o.tbuf.len = o.tbuf.len + 1;
-                            let pv2: u64 = s.port;
-                            let pd2: [u8; 8] = [0u8; 8];
-                            let pn2: u64 = 0;
-                            if pv2 == 0 {
-                                pd2[0] = 48;
-                                pn2 = 1;
-                            } else {
-                                let tmp2: [u8; 8] = [0u8; 8];
-                                let tn2: u64 = 0;
-                                while pv2 > 0 {
-                                    tmp2[tn2] = 48 + (pv2 % 10);
-                                    tn2 = tn2 + 1;
-                                    pv2 = pv2 / 10;
+                            let ci: u64 = 0;
+                            while ci < host_len {
+                                if PTR_BYTE_AT(host_ptr, ci) == 58 {
+                                    hend = ci;
+                                    ci = host_len;
+                                } else {
+                                    ci = ci + 1;
                                 }
-                                while tn2 > 0 {
-                                    tn2 = tn2 - 1;
-                                    pd2[pn2] = tmp2[tn2];
-                                    pn2 = pn2 + 1;
+                            }
+                            while hend > 0 {
+                                if PTR_BYTE_AT(host_ptr, hend - 1) == 46 {
+                                    hend = hend - 1;
+                                } else {
+                                    hend = hend;
+                                    break;
                                 }
-                            };
-                            let pi2: u64 = 0;
-                            while pi2 < pn2 {
-                                o.tbuf.bytes[o.tbuf.len] = pd2[pi2];
-                                o.tbuf.len = o.tbuf.len + 1;
-                                pi2 = pi2 + 1;
                             }
                         };
+                        let hi: u64 = 0;
+                        while hi < hend {
+                            if o.tbuf.len + 1 < 8320 {
+                                let hb: u8 = PTR_BYTE_AT(host_ptr, hi);
+                                if hb >= 65 {
+                                    if hb <= 90 {
+                                        o.tbuf.bytes[o.tbuf.len] = hb + 32;
+                                    } else {
+                                        o.tbuf.bytes[o.tbuf.len] = hb;
+                                    }
+                                } else {
+                                    o.tbuf.bytes[o.tbuf.len] = hb;
+                                };
+                                o.tbuf.len = o.tbuf.len + 1;
+                            };
+                            hi = hi + 1;
+                        }
                     } else {
                         let hi2: u64 = 0;
                         while hi2 < s.host_len {
@@ -764,35 +757,35 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                             o.tbuf.len = o.tbuf.len + 1;
                             hi2 = hi2 + 1;
                         }
-                        o.tbuf.bytes[o.tbuf.len] = 58;
-                        o.tbuf.len = o.tbuf.len + 1;
-                        let pv: u64 = s.port;
-                        let pd: [u8; 8] = [0u8; 8];
-                        let pn: u64 = 0;
-                        if pv == 0 {
-                            pd[0] = 48;
-                            pn = 1;
-                        } else {
-                            let tmp: [u8; 8] = [0u8; 8];
-                            let tn: u64 = 0;
-                            while pv > 0 {
-                                tmp[tn] = 48 + (pv % 10);
-                                tn = tn + 1;
-                                pv = pv / 10;
-                            }
-                            while tn > 0 {
-                                tn = tn - 1;
-                                pd[pn] = tmp[tn];
-                                pn = pn + 1;
-                            }
-                        };
-                        let pi: u64 = 0;
-                        while pi < pn {
-                            o.tbuf.bytes[o.tbuf.len] = pd[pi];
-                            o.tbuf.len = o.tbuf.len + 1;
-                            pi = pi + 1;
+                    };
+                    o.tbuf.bytes[o.tbuf.len] = 58;
+                    o.tbuf.len = o.tbuf.len + 1;
+                    let pv: u64 = s.port;
+                    let pd: [u8; 8] = [0u8; 8];
+                    let pn: u64 = 0;
+                    if pv == 0 {
+                        pd[0] = 48;
+                        pn = 1;
+                    } else {
+                        let tmp: [u8; 8] = [0u8; 8];
+                        let tn: u64 = 0;
+                        while pv > 0 {
+                            tmp[tn] = 48 + (pv % 10);
+                            tn = tn + 1;
+                            pv = pv / 10;
+                        }
+                        while tn > 0 {
+                            tn = tn - 1;
+                            pd[pn] = tmp[tn];
+                            pn = pn + 1;
                         }
                     };
+                    let pi: u64 = 0;
+                    while pi < pn {
+                        o.tbuf.bytes[o.tbuf.len] = pd[pi];
+                        o.tbuf.len = o.tbuf.len + 1;
+                        pi = pi + 1;
+                    }
                     o.tbuf.bytes[o.tbuf.len] = 47;
                     o.tbuf.len = o.tbuf.len + 1;
                     let i: u64 = 0;
