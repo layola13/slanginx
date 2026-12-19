@@ -326,7 +326,82 @@ fn forward_one_header(req: ptr, ureq: ptr, name: ptr, name_len: u64) {
     };
 }
 
+fn bytes_eq_ci_lit(p: ptr, n: u64, lit: ptr, lit_len: u64) -> bool {
+    if n != lit_len {
+        return false;
+    };
+    let i: u64 = 0;
+    while i < n {
+        let a: u8 = PTR_BYTE_AT(p, i);
+        let b: u8 = PTR_BYTE_AT(lit, i);
+        let la: u8 = a;
+        if a >= 65 {
+            if a <= 90 {
+                la = a + 32;
+            };
+        };
+        if la != b {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn proxy_hop_by_hop(name: ptr, name_len: u64) -> bool {
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("connection"), STR_LEN("connection")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("keep-alive"), STR_LEN("keep-alive")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("proxy-connection"), STR_LEN("proxy-connection")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("te"), STR_LEN("te")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("trailer"), STR_LEN("trailer")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("transfer-encoding"), STR_LEN("transfer-encoding")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("upgrade"), STR_LEN("upgrade")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("host"), STR_LEN("host")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("content-length"), STR_LEN("content-length")) { return true; };
+    if bytes_eq_ci_lit(name, name_len, STR_PTR("expect"), STR_LEN("expect")) { return true; };
+    return false;
+}
+
 fn proxy_forward_headers(req: ptr, ureq: ptr, peer: ptr, peer_len: u64, peer_known: bool, sc: &ProxyScratch) {
+    // Segment AD (nginx default parity): pass client headers
+    // through verbatim except hop-by-hop, Host and framing
+    // headers; add nothing (a client X-Forwarded-For passes
+    // unchanged). Header enumeration needs the runtime
+    // header_at API; where it is unavailable (return 2 on
+    // the first call) fall back to the named whitelist with
+    // XFF extension.
+    let idx: u64 = 0;
+    let first: bool = true;
+    let walking: bool = true;
+    while walking {
+        let hn: ptr = PTR_NULL();
+        let hnl: u64 = 0;
+        let hv: ptr = PTR_NULL();
+        let hvl: u64 = 0;
+        let rc: u32 = sa_http_server_req_get_header_at_v2(req, idx, &hn, &hnl, &hv, &hvl);
+        if rc == 2 {
+            if first {
+                walking = false;
+                proxy_forward_headers_fallback(req, ureq, peer, peer_len, peer_known, sc);
+            } else {
+                walking = false;
+            };
+        } else {
+            if rc != 0 {
+                walking = false;
+            } else {
+                first = false;
+                if proxy_hop_by_hop(hn, hnl) {
+                } else {
+                    sa_http_client_req_add_header_v2(ureq, hn, hnl, hv, hvl);
+                };
+                idx = idx + 1;
+            };
+        };
+    }
+}
+
+fn proxy_forward_headers_fallback(req: ptr, ureq: ptr, peer: ptr, peer_len: u64, peer_known: bool, sc: &ProxyScratch) {
     forward_one_header(req, ureq, STR_PTR("accept"), STR_LEN("accept"));
     forward_one_header(req, ureq, STR_PTR("accept-language"), STR_LEN("accept-language"));
     forward_one_header(req, ureq, STR_PTR("accept-encoding"), STR_LEN("accept-encoding"));
@@ -335,9 +410,6 @@ fn proxy_forward_headers(req: ptr, ureq: ptr, peer: ptr, peer_len: u64, peer_kno
     forward_one_header(req, ureq, STR_PTR("cookie"), STR_LEN("cookie"));
     forward_one_header(req, ureq, STR_PTR("referer"), STR_LEN("referer"));
     forward_one_header(req, ureq, STR_PTR("user-agent"), STR_LEN("user-agent"));
-    // x-forwarded-for: the client's own value (if any), extended
-    // with this hop's peer address. Built in the caller's scratch
-    // (see ProxyScratch); only its length resets on entry.
     sc.xff.len = 0;
     let old: ptr = PTR_NULL();
     let old_len: u64 = 0;
@@ -431,6 +503,7 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
         ar.net_status = 5;
         return;
     };
+    sa_http_client_req_set_http10_v2(ureq);
     proxy_forward_headers(req, ureq, peer, peer_len, peer_known, sc);
     if method_code != 1 {
         if method_code != 5 {
