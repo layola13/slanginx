@@ -314,8 +314,10 @@ fn cond_digit(p: ptr, i: u64) -> i64 {
 }
 
 fn cond_imf_parse(p: ptr, n: u64, out: &i64) -> bool {
-    // IMF-fixdate only: "Www, DD Mon YYYY HH:MM:SS GMT"
-    if n < 29 { return false; };
+    // IMF-fixdate: "Www, DD Mon YYYY HH:MM:SS GMT" (the
+    // trailing zone name is optional and unchecked, as
+    // nginx: GMT, UTC, or absent all parse)
+    if n < 25 { return false; };
     if PTR_BYTE_AT(p, 3) != 44 { return false; };
     if PTR_BYTE_AT(p, 4) != 32 { return false; };
     if PTR_BYTE_AT(p, 7) != 32 { return false; };
@@ -323,10 +325,6 @@ fn cond_imf_parse(p: ptr, n: u64, out: &i64) -> bool {
     if PTR_BYTE_AT(p, 16) != 32 { return false; };
     if PTR_BYTE_AT(p, 19) != 58 { return false; };
     if PTR_BYTE_AT(p, 22) != 58 { return false; };
-    if PTR_BYTE_AT(p, 25) != 32 { return false; };
-    if PTR_BYTE_AT(p, 26) != 71 { return false; };
-    if PTR_BYTE_AT(p, 27) != 77 { return false; };
-    if PTR_BYTE_AT(p, 28) != 84 { return false; };
     let d1: i64 = cond_digit(p, 5);
     let d2: i64 = cond_digit(p, 6);
     let y1: i64 = cond_digit(p, 12);
