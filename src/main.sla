@@ -1815,7 +1815,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             o.body_bytes = 0;
             return;
         };
-        sa_http_server_resp_stream_set_length_v2(resp, o.rng_total);
+        sa_http_server_resp_stream_setlen_v2(resp, o.rng_total);
         sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), ct_ptr, ct_len);
         sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
         if has_mtime {
