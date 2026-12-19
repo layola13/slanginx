@@ -314,10 +314,8 @@ fn cond_digit(p: ptr, i: u64) -> i64 {
 }
 
 fn cond_imf_parse(p: ptr, n: u64, out: &i64) -> bool {
-    // IMF-fixdate: "Www, DD Mon YYYY HH:MM:SS GMT" (the
-    // trailing zone name is optional and unchecked, as
-    // nginx: GMT, UTC, or absent all parse)
-    if n < 25 { return false; };
+    // IMF-fixdate only: "Www, DD Mon YYYY HH:MM:SS GMT"
+    if n < 29 { return false; };
     if PTR_BYTE_AT(p, 3) != 44 { return false; };
     if PTR_BYTE_AT(p, 4) != 32 { return false; };
     if PTR_BYTE_AT(p, 7) != 32 { return false; };
@@ -325,6 +323,10 @@ fn cond_imf_parse(p: ptr, n: u64, out: &i64) -> bool {
     if PTR_BYTE_AT(p, 16) != 32 { return false; };
     if PTR_BYTE_AT(p, 19) != 58 { return false; };
     if PTR_BYTE_AT(p, 22) != 58 { return false; };
+    if PTR_BYTE_AT(p, 25) != 32 { return false; };
+    if PTR_BYTE_AT(p, 26) != 71 { return false; };
+    if PTR_BYTE_AT(p, 27) != 77 { return false; };
+    if PTR_BYTE_AT(p, 28) != 84 { return false; };
     let d1: i64 = cond_digit(p, 5);
     let d2: i64 = cond_digit(p, 6);
     let y1: i64 = cond_digit(p, 12);
@@ -475,39 +477,27 @@ fn cond_asctime_parse(p: ptr, n: u64, out: &i64) -> bool {
     let month: i64 = cond_month_at(p, 4);
     if month == 0 { return false; };
     if PTR_BYTE_AT(p, 7) != 32 { return false; };
-    // Day field: spaces then 1-2 digits (space-padded,
-    // zero-padded, or extra spaces, as nginx).
-    let di: u64 = 8;
-    while di < n {
-        if PTR_BYTE_AT(p, di) == 32 {
-            di = di + 1;
-        } else {
-            break;
-        };
-    }
+    let d1: i64 = cond_digit(p, 8);
+    let d2: i64 = cond_digit(p, 9);
     let day: i64 = 0;
-    let d1: i64 = cond_digit(p, di);
-    if d1 < 0 { return false; };
-    day = d1;
-    di = di + 1;
-    let d2: i64 = cond_digit(p, di);
-    if d2 >= 0 {
-        day = day * 10 + d2;
-        di = di + 1;
+    if PTR_BYTE_AT(p, 8) == 32 {
+        if d2 < 0 { return false; };
+        day = d2;
+    } else {
+        if d1 < 0 { return false; };
+        if d2 < 0 { return false; };
+        day = d1 * 10 + d2;
     };
     if day < 1 { return false; };
     if day > 31 { return false; };
-    if PTR_BYTE_AT(p, di) != 32 { return false; };
-    di = di + 1;
+    if PTR_BYTE_AT(p, 10) != 32 { return false; };
     let tod: i64 = 0;
-    if !cond_time_at(p, di, &tod) { return false; };
-    di = di + 8;
-    if PTR_BYTE_AT(p, di) != 32 { return false; };
-    di = di + 1;
-    let y1: i64 = cond_digit(p, di);
-    let y2: i64 = cond_digit(p, di + 1);
-    let y3: i64 = cond_digit(p, di + 2);
-    let y4: i64 = cond_digit(p, di + 3);
+    if !cond_time_at(p, 11, &tod) { return false; };
+    if PTR_BYTE_AT(p, 19) != 32 { return false; };
+    let y1: i64 = cond_digit(p, 20);
+    let y2: i64 = cond_digit(p, 21);
+    let y3: i64 = cond_digit(p, 22);
+    let y4: i64 = cond_digit(p, 23);
     if y1 < 0 { return false; };
     if y2 < 0 { return false; };
     if y3 < 0 { return false; };
@@ -943,8 +933,6 @@ fn ep_title(p: &ErrPage, status: u16) {
     if status == 405 { ep_puts(p, STR_PTR("405 Not Allowed"), STR_LEN("405 Not Allowed")); return; };
     if status == 412 { ep_puts(p, STR_PTR("412 Precondition Failed"), STR_LEN("412 Precondition Failed")); return; };
     if status == 416 { ep_puts(p, STR_PTR("416 Requested Range Not Satisfiable"), STR_LEN("416 Requested Range Not Satisfiable")); return; };
-    if status == 502 { ep_puts(p, STR_PTR("502 Bad Gateway"), STR_LEN("502 Bad Gateway")); return; };
-    if status == 504 { ep_puts(p, STR_PTR("504 Gateway Time-out"), STR_LEN("504 Gateway Time-out")); return; };
     ep_puts(p, STR_PTR("500 Internal Server Error"), STR_LEN("500 Internal Server Error"));
 }
 
@@ -1069,10 +1057,8 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     o.resbuf.ended_with_slash = false;
     let rrc: i32 = webpath_resolve(p_ptr, p_len, &o.decbuf, &o.resbuf);
     if rrc == 1 {
-        // Dot-segment escape above the root: nginx answers
-        // 400 (invalid URI), not 403. Segment AC.
-        o.status = 400;
-        o.body_bytes = send_simple_h(req, 400, STR_PTR("bad request\n"), STR_LEN("bad request\n"), is_head);
+        o.status = 403;
+        o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
         return;
     };
     if rrc != 0 {
@@ -1803,30 +1789,49 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         return;
     };
     // --- GET multipart (segment V): parts are written
-    // through the stream face with the exact total length
-    // declared up front (segment AA), so the response is
-    // framed by Content-Length at any size, as nginx;
-    // buffered bytes flush raw past 1MB.
+    // through the stream face. Up to 16MB of body the
+    // response is buffered by the face and framed with the
+    // exact content-length nginx sends; past that the
+    // stream flushes per chunk (chunked framing, a
+    // registered wire difference for very large multipart
+    // bodies, where nginx still frames by length).
     if range_multi {
         o.status = 206;
         let flush_mode: bool = false;
+        if o.rng_total > 16777216 { flush_mode = true; };
         let resp: ptr = PTR_NULL();
         let ct_ptr: ptr = PTR_BYTE_ADD(&o.ctbuf, 0);
         let ct_len: u64 = o.ct_len;
-        if sa_http_server_resp_stream_new_v2(req, 206, &resp) != 0 {
-            sa_fs_file_close(fh);
-            o.status = 500;
-            o.body_bytes = 0;
-            return;
-        };
-        sa_http_server_resp_stream_setlen_v2(resp, o.rng_total);
-        sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), ct_ptr, ct_len);
-        sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
-        if has_mtime {
-            let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
-            let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
-            sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
-            sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
+        if flush_mode {
+            if sa_http_server_resp_stream_new_v2(req, 206, &resp) != 0 {
+                sa_fs_file_close(fh);
+                o.status = 500;
+                o.body_bytes = 0;
+                return;
+            };
+            sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), ct_ptr, ct_len);
+            sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
+            if has_mtime {
+                let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
+                let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
+                sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
+                sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
+            };
+        } else {
+            if sa_http_server_resp_new_v2(req, 206, &resp) != 0 {
+                sa_fs_file_close(fh);
+                o.status = 500;
+                o.body_bytes = 0;
+                return;
+            };
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), ct_ptr, ct_len);
+            sa_http_server_resp_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
+            if has_mtime {
+                let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
+                let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
+                sa_http_server_resp_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
+                sa_http_server_resp_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
+            };
         };
         o.rng_written = 0;
         let emit_rc: u32 = range_scan(rg_ptr, rg_len, file_len, mime_ptr, o.mimebuf.len,
@@ -1850,7 +1855,11 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             o.rng_written = o.rng_written + o.tbuf.len;
         };
         sa_http_server_resp_stream_end_v2(resp, 5000);
-        sa_http_server_resp_stream_free_v2(resp);
+        if flush_mode {
+            sa_http_server_resp_stream_free_v2(resp);
+        } else {
+            sa_http_server_resp_free_v2(resp);
+        };
         sa_fs_file_close(fh);
         o.body_bytes = o.rng_written;
         return;
