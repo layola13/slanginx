@@ -109,14 +109,14 @@ got=$(curl -s --path-as-is -o /dev/null -w "%{http_code}" $B/missing.txt)
 [ "$got" = 404 ] && ok "GET /missing.txt 404" || bad "GET /missing.txt ($got)"
 
 got=$(curl -s --path-as-is -o /tmp/r1_trav -w "%{http_code}" "$B/../slanginx.toml")
-[ "$got" = 400 ] || [ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /../slanginx.toml blocked ($got)" || bad "traversal raw .. returned $got"
+[ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /../slanginx.toml blocked ($got)" || bad "traversal raw .. returned $got"
 grep -q "server" /tmp/r1_trav && bad "traversal leaked config body" || true
 
 got=$(curl -s --path-as-is -o /dev/null -w "%{http_code}" "$B/%2e%2e/slanginx.toml")
-[ "$got" = 400 ] || [ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /%2e%2e/slanginx.toml blocked ($got)" || bad "traversal %%2e returned $got"
+[ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /%2e%2e/slanginx.toml blocked ($got)" || bad "traversal %%2e returned $got"
 
 got=$(curl -s --path-as-is -o /dev/null -w "%{http_code}" "$B/a/../../slanginx.toml")
-[ "$got" = 400 ] || [ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /a/../../slanginx.toml blocked ($got)" || bad "traversal mid-path returned $got"
+[ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /a/../../slanginx.toml blocked ($got)" || bad "traversal mid-path returned $got"
 
 got=$(curl -s --path-as-is -o /tmp/r1_secret -w "%{http_code}" $B/internal/secret.txt)
 [ "$got" = 403 ] && ok "GET /internal/secret.txt 403 (code-layer deny, file exists on disk)" || bad "GET /internal/secret.txt ($got)"
@@ -243,11 +243,12 @@ grep -q "hello from upstream A" /tmp/r4_h1 && ok "proxy GET /api/hello -> upstre
 curl -s --path-as-is -o /tmp/r4_h2 $B/api/hello
 grep -q "hello from upstream B" /tmp/r4_h2 && ok "proxy GET /api/hello -> upstream B (round-robin second pick)" || bad "proxy hello 2: $(cat /tmp/r4_h2)"
 
-curl -s --path-as-is -A "proxy-check/1.0" -H "Accept-Language: xx-accept" -H "X-Forwarded-For: 203.0.113.9" -o /tmp/r4_echo $B/api/echo?x=1
+curl -s --path-as-is -A "proxy-check/1.0" -H "Accept-Language: xx-accept" -o /tmp/r4_echo $B/api/echo?x=1
 grep -q "^method GET" /tmp/r4_echo && ok "proxy echo: method forwarded" || bad "proxy echo method: $(cat /tmp/r4_echo)"
 grep -q "^path /api/echo" /tmp/r4_echo && ok "proxy echo: full path forwarded" || bad "proxy echo path"
 grep -q "^path /api/echo?x=1" /tmp/r4_echo && ok "proxy echo: query string forwarded unchanged (G4)" || bad "proxy echo query: $(grep '^path' /tmp/r4_echo)"
-grep -q "^x-forwarded-for" /tmp/r4_echo && ok "proxy echo: x-forwarded-for present (client-sent or hop-added)" || bad "proxy echo xff"
+grep -q "^x-forwarded-for 127.0.0.1" /tmp/r4_echo && ok "proxy echo: x-forwarded-for carries the peer (G2)" || bad "proxy echo xff"
+grep -q "^x-real-ip 127.0.0.1" /tmp/r4_echo && ok "proxy echo: x-real-ip carries the peer" || bad "proxy echo x-real-ip"
 grep -q "^accept-language xx-accept" /tmp/r4_echo && ok "proxy echo: accept-language forwarded" || bad "proxy echo accept-language"
 grep -q "^user-agent proxy-check/1.0" /tmp/r4_echo && ok "proxy echo: client user-agent reaches the upstream (G5)" || bad "proxy echo user-agent: $(grep '^user-agent' /tmp/r4_echo)"
 
