@@ -89,6 +89,8 @@ struct ProxyScratch {
     dec: DecText,
     num: DictNum,
     ds: DictScratch,
+    hv: ptr,
+    hl: u64,
 }
 
 fn proxy_scratch_new() -> ProxyScratch {
@@ -100,6 +102,8 @@ fn proxy_scratch_new() -> ProxyScratch {
         dec: DecText { bytes: [0u8; 20], len: 0 },
         num: DictNum { value: 0 },
         ds: dictscratch_new(),
+        hv: PTR_NULL(),
+        hl: 0,
     };
 }
 
@@ -156,7 +160,9 @@ fn pep_crlf(p: &ProxyErrPage) {
 }
 
 fn pep_title(p: &ProxyErrPage, status: u16) {
+    if status == 400 { pep_puts(p, STR_PTR("400 Bad Request"), STR_LEN("400 Bad Request")); return; };
     if status == 405 { pep_puts(p, STR_PTR("405 Not Allowed"), STR_LEN("405 Not Allowed")); return; };
+    if status == 413 { pep_puts(p, STR_PTR("413 Request Entity Too Large"), STR_LEN("413 Request Entity Too Large")); return; };
     if status == 502 { pep_puts(p, STR_PTR("502 Bad Gateway"), STR_LEN("502 Bad Gateway")); return; };
     if status == 504 { pep_puts(p, STR_PTR("504 Gateway Time-out"), STR_LEN("504 Gateway Time-out")); return; };
     pep_puts(p, STR_PTR("500 Internal Server Error"), STR_LEN("500 Internal Server Error"));
@@ -443,16 +449,359 @@ fn relay_one_header(uresp: ptr, sresp: ptr, stream: bool, name: ptr, name_len: u
     };
 }
 
-fn proxy_relay_headers(uresp: ptr, sresp: ptr, stream: bool) {
-    relay_one_header(uresp, sresp, stream, STR_PTR("content-type"), STR_LEN("content-type"));
-    relay_one_header(uresp, sresp, stream, STR_PTR("cache-control"), STR_LEN("cache-control"));
-    relay_one_header(uresp, sresp, stream, STR_PTR("etag"), STR_LEN("etag"));
-    relay_one_header(uresp, sresp, stream, STR_PTR("last-modified"), STR_LEN("last-modified"));
-    relay_one_header(uresp, sresp, stream, STR_PTR("expires"), STR_LEN("expires"));
-    relay_one_header(uresp, sresp, stream, STR_PTR("location"), STR_LEN("location"));
-    relay_one_header(uresp, sresp, stream, STR_PTR("www-authenticate"), STR_LEN("www-authenticate"));
-    relay_one_header(uresp, sresp, stream, STR_PTR("set-cookie"), STR_LEN("set-cookie"));
-    relay_one_header(uresp, sresp, stream, STR_PTR("retry-after"), STR_LEN("retry-after"));
+// Segment AG: relay the upstream response headers by
+// enumeration (nginx passes them through verbatim, in
+// order, duplicates included), skipping the framing and
+// hop-by-hop names the runtime owns. Location and
+// Refresh get the proxy_redirect default rewrite.
+fn relay_add(sresp: ptr, stream: bool, name: ptr, name_len: u64, v: ptr, vl: u64) {
+    if stream {
+        sa_http_server_resp_stream_add_header_v2(sresp, name, name_len, v, vl);
+    } else {
+        sa_http_server_resp_add_header_v2(sresp, name, name_len, v, vl);
+    };
+}
+
+// Append the client-visible form of an upstream path to
+// sc.url: a route uri prefix maps back to the route
+// prefix (stored without its leading slash). Returns
+// false when the path does not start with the route uri
+// (nginx leaves such a redirect untouched).
+fn map_path(pc: &ProxyConfig, route_idx: u64, v: ptr, voff: u64, vl: u64, sc: &ProxyScratch) -> bool {
+    if pc.route_has_uri[route_idx] != 1 {
+        tb_push(&sc.url, PTR_BYTE_ADD(v, voff), vl - voff);
+        return true;
+    };
+    let ulen: u64 = pc.route_uri_lens[route_idx];
+    if vl - voff < ulen {
+        return false;
+    };
+    let ui: u64 = 0;
+    while ui < ulen {
+        if PTR_BYTE_AT(v, voff + ui) != pc.route_uris[route_idx * 128 + ui] {
+            return false;
+        };
+        ui = ui + 1;
+    }
+    tb_push_byte(&sc.url, 47);
+    let plen: u64 = pc.route_prefix_lens[route_idx];
+    let pi: u64 = 0;
+    while pi < plen {
+        tb_push_byte(&sc.url, pc.route_prefixes[route_idx * 128 + pi]);
+        pi = pi + 1;
+    }
+    if vl > voff + ulen {
+        tb_push(&sc.url, PTR_BYTE_ADD(v, voff + ulen), vl - voff - ulen);
+    };
+    return true;
+}
+
+fn loc_rewrite(req: ptr, pc: &ProxyConfig, slot: u64, route_idx: u64,
+               server_port: u64, v: ptr, vl: u64,
+               buf: ptr, sc: &ProxyScratch) -> u64 {
+    // Returns the rewritten length in sc.url, or 0 for no
+    // rewrite. nginx proxy_redirect default: the value
+    // must start with the exact upstream URI
+    // http://authority<uri>; the scheme match is
+    // case-sensitive and a value with no path slash
+    // after the authority does not match.
+    if vl < 8 {
+        return 0;
+    };
+    let si: u64 = 0;
+    while si < 7 {
+        if PTR_BYTE_AT(v, si) != PTR_BYTE_AT(STR_PTR("http://"), si) {
+            return 0;
+        };
+        si = si + 1;
+    }
+    let astart: u64 = 7;
+    let spos: u64 = astart;
+    let scanning: bool = true;
+    while scanning {
+        if spos >= vl {
+            scanning = false;
+        } else {
+            if PTR_BYTE_AT(v, spos) == 47 {
+                scanning = false;
+            } else {
+                spos = spos + 1;
+            };
+        };
+    }
+    if spos >= vl {
+        return 0;
+    };
+    let auth_len: u64 = spos - astart;
+    // Match the upstream authority (host, then host:port)
+    // case-insensitively in sc.url scratch.
+    sc.url.len = 0;
+    let hlen: u64 = pc.srv_host_lens[slot];
+    let j: u64 = 0;
+    while j < hlen {
+        tb_push_byte(&sc.url, pc.srv_hosts[slot * 64 + j]);
+        j = j + 1;
+    }
+    let auth_ok: bool = false;
+    if auth_len == sc.url.len {
+        if bytes_eq_ci_lit(PTR_BYTE_ADD(v, astart), auth_len, PTR_BYTE_ADD(&sc.url.bytes, 0), sc.url.len) {
+            auth_ok = true;
+        };
+    };
+    tb_push_byte(&sc.url, 58);
+    tb_push_dec(&sc.url, pc.srv_ports[slot] as u64, &sc.dec);
+    if auth_len == sc.url.len {
+        if bytes_eq_ci_lit(PTR_BYTE_ADD(v, astart), auth_len, PTR_BYTE_ADD(&sc.url.bytes, 0), sc.url.len) {
+            auth_ok = true;
+        };
+    };
+    if !auth_ok {
+        return 0;
+    };
+    // Client host, nginx-normalized (lowercase, no port,
+    // no trailing dots; bracket form kept whole).
+    let hp: ptr = PTR_NULL();
+    let hl: u64 = 0;
+    if sa_http_server_req_get_header(req, STR_PTR("host"), STR_LEN("host"), &hp, &hl) != 0 {
+        hl = 0;
+    };
+    let hend: u64 = hl;
+    if hl > 0 {
+        if PTR_BYTE_AT(hp, 0) == 91 {
+            let bi: u64 = 1;
+            while bi < hl {
+                if PTR_BYTE_AT(hp, bi) == 93 {
+                    hend = bi + 1;
+                    bi = hl;
+                } else {
+                    bi = bi + 1;
+                }
+            }
+        } else {
+            let ci: u64 = 0;
+            while ci < hl {
+                if PTR_BYTE_AT(hp, ci) == 58 {
+                    hend = ci;
+                    ci = hl;
+                } else {
+                    ci = ci + 1;
+                }
+            }
+            let stripping: bool = true;
+            while stripping {
+                if hend > 0 {
+                    if PTR_BYTE_AT(hp, hend - 1) == 46 {
+                        hend = hend - 1;
+                    } else {
+                        stripping = false;
+                    }
+                } else {
+                    stripping = false;
+                }
+            }
+        };
+    };
+    sc.url.len = 0;
+    tb_push(&sc.url, STR_PTR("http://"), STR_LEN("http://"));
+    if hend > 0 {
+        let hi: u64 = 0;
+        while hi < hend {
+            let hb: u8 = PTR_BYTE_AT(hp, hi);
+            if hb >= 65 {
+                if hb <= 90 {
+                    tb_push_byte(&sc.url, hb + 32);
+                } else {
+                    tb_push_byte(&sc.url, hb);
+                }
+            } else {
+                tb_push_byte(&sc.url, hb);
+            };
+            hi = hi + 1;
+        }
+    } else {
+        let hi2: u64 = 0;
+        while hi2 < hlen {
+            tb_push_byte(&sc.url, pc.srv_hosts[slot * 64 + hi2]);
+            hi2 = hi2 + 1;
+        }
+    };
+    if server_port != 80 {
+        tb_push_byte(&sc.url, 58);
+        tb_push_dec(&sc.url, server_port, &sc.dec);
+    };
+    // Path: route uri prefix maps back to the route prefix.
+    if !map_path(pc, route_idx, v, spos, vl, sc) {
+        return 0;
+    };
+    return sc.url.len;
+}
+
+// nginx Refresh handling: the URL part (after the delay
+// and an optional url=) is rewritten to the mapped path
+// when its path starts with the route uri; the authority
+// is not consulted. The output form is "<delay>; url=<path>".
+fn refresh_rewrite(pc: &ProxyConfig, route_idx: u64, v: ptr, vl: u64, sc: &ProxyScratch) -> u64 {
+    let sp: u64 = 0;
+    let seeking: bool = true;
+    while seeking {
+        if sp >= vl {
+            seeking = false;
+        } else {
+            if PTR_BYTE_AT(v, sp) == 59 {
+                seeking = false;
+            } else {
+                sp = sp + 1;
+            };
+        };
+    }
+    if sp >= vl {
+        return 0;
+    };
+    let uu: u64 = sp + 1;
+    let skipping: bool = true;
+    while skipping {
+        if uu >= vl {
+            skipping = false;
+        } else {
+            let b2: u8 = PTR_BYTE_AT(v, uu);
+            if b2 == 32 || b2 == 9 {
+                uu = uu + 1;
+            } else {
+                skipping = false;
+            };
+        };
+    }
+    if uu + 4 <= vl {
+        if bytes_eq_ci_lit(PTR_BYTE_ADD(v, uu), 4, STR_PTR("url="), STR_LEN("url=")) {
+            uu = uu + 4;
+            let skipping2: bool = true;
+            while skipping2 {
+                if uu >= vl {
+                    skipping2 = false;
+                } else {
+                    let b3: u8 = PTR_BYTE_AT(v, uu);
+                    if b3 == 32 || b3 == 9 {
+                        uu = uu + 1;
+                    } else {
+                        skipping2 = false;
+                    };
+                };
+            }
+        };
+    };
+    let path_off: u64 = uu;
+    if uu < vl {
+        if PTR_BYTE_AT(v, uu) == 47 {
+            path_off = uu;
+        } else {
+            if uu + 7 > vl {
+                return 0;
+            };
+            let si: u64 = 0;
+            while si < 7 {
+                if PTR_BYTE_AT(v, uu + si) != PTR_BYTE_AT(STR_PTR("http://"), si) {
+                    return 0;
+                };
+                si = si + 1;
+            }
+            let po: u64 = uu + 7;
+            let seeking2: bool = true;
+            while seeking2 {
+                if po >= vl {
+                    seeking2 = false;
+                } else {
+                    if PTR_BYTE_AT(v, po) == 47 {
+                        seeking2 = false;
+                    } else {
+                        po = po + 1;
+                    };
+                };
+            }
+            if po >= vl {
+                return 0;
+            };
+            path_off = po;
+        };
+    } else {
+        return 0;
+    };
+    sc.url.len = 0;
+    let dend: u64 = sp;
+    let trimming: bool = true;
+    while trimming {
+        if dend > 0 {
+            let db: u8 = PTR_BYTE_AT(v, dend - 1);
+            if db == 32 || db == 9 {
+                dend = dend - 1;
+            } else {
+                trimming = false;
+            };
+        } else {
+            trimming = false;
+        };
+    }
+    tb_push(&sc.url, v, dend);
+    tb_push(&sc.url, STR_PTR("; url="), STR_LEN("; url="));
+    if !map_path(pc, route_idx, v, path_off, vl, sc) {
+        return 0;
+    };
+    return sc.url.len;
+}
+
+fn proxy_relay_headers(req: ptr, pc: &ProxyConfig, slot: u64, route_idx: u64,
+                       server_port: u64, uresp: ptr, sresp: ptr, stream: bool,
+                       chunk_bp: ptr, sc: &ProxyScratch) {
+    let count: u64 = sa_http_client_resp_header_count(uresp);
+    let idx: u64 = 0;
+    let saw_ct: bool = false;
+    while idx < count {
+        let np: ptr = PTR_NULL();
+        let nl: u64 = 0;
+        let vp: ptr = PTR_NULL();
+        let vlen: u64 = 0;
+        if sa_http_client_resp_header_at(uresp, idx, &np, &nl, &vp, &vlen) == 0 {
+            let skip: bool = bytes_eq_ci_lit(np, nl, STR_PTR("connection"), STR_LEN("connection"))
+                || bytes_eq_ci_lit(np, nl, STR_PTR("keep-alive"), STR_LEN("keep-alive"))
+                || bytes_eq_ci_lit(np, nl, STR_PTR("content-length"), STR_LEN("content-length"))
+                || bytes_eq_ci_lit(np, nl, STR_PTR("transfer-encoding"), STR_LEN("transfer-encoding"))
+                || bytes_eq_ci_lit(np, nl, STR_PTR("server"), STR_LEN("server"))
+                || bytes_eq_ci_lit(np, nl, STR_PTR("date"), STR_LEN("date"));
+            if !skip {
+                if bytes_eq_ci_lit(np, nl, STR_PTR("content-type"), STR_LEN("content-type")) {
+                    saw_ct = true;
+                };
+                let is_loc: bool = bytes_eq_ci_lit(np, nl, STR_PTR("location"), STR_LEN("location"));
+                let is_refresh: bool = bytes_eq_ci_lit(np, nl, STR_PTR("refresh"), STR_LEN("refresh"));
+                if is_loc {
+                    let rlen: u64 = loc_rewrite(req, pc, slot, route_idx, server_port, vp, vlen, chunk_bp, sc);
+                    if rlen > 0 {
+                        // nginx order: a rewritten Location
+                        // precedes Connection, an unrewritten
+                        // one follows it; the runtime reads
+                        // the mark from the name case
+                        relay_add(sresp, stream, STR_PTR("location"), STR_LEN("location"), PTR_BYTE_ADD(&sc.url.bytes, 0), rlen);
+                    } else {
+                        relay_add(sresp, stream, STR_PTR("LOCATION"), STR_LEN("LOCATION"), vp, vlen);
+                    };
+                } else if is_refresh {
+                    let rlen2: u64 = refresh_rewrite(pc, route_idx, vp, vlen, sc);
+                    if rlen2 > 0 {
+                        relay_add(sresp, stream, np, nl, PTR_BYTE_ADD(&sc.url.bytes, 0), rlen2);
+                    } else {
+                        relay_add(sresp, stream, np, nl, vp, vlen);
+                    };
+                } else {
+                    relay_add(sresp, stream, np, nl, vp, vlen);
+                };
+            };
+        };
+        idx = idx + 1;
+    }
+    // No upstream Content-Type: clear the resp default so
+    // no Content-Type line is synthesized (nginx parity).
+    if !saw_ct {
+        relay_add(sresp, stream, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR(""), 0);
+    };
 }
 
 // --- one upstream attempt ---
@@ -462,9 +811,15 @@ struct AttemptResult {
     net_status: u32,
     status: u32,
     body_bytes: u64,
+    // segment AG: request-body framing outcome from
+    // req_get_body (0 none, 400 bad chunk framing,
+    // 413 body past the 1m limit); the serve loop
+    // answers it directly without an upstream retry
+    body_err: u32,
 }
 
-fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
+fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64, route_idx: u64,
+                 server_port: u64,
                  method_code: u8,
                  target: ptr, target_len: u64,
                  peer: ptr, peer_len: u64, peer_known: bool,
@@ -511,10 +866,24 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
         if method_code != 5 {
             let bptr: ptr = PTR_NULL();
             let blen: u64 = 0;
-            if sa_http_server_req_get_body(req, &bptr, &blen) == 0 {
+            let grc: u32 = sa_http_server_req_get_body(req, &bptr, &blen);
+            if grc == 0 {
                 if blen > 0 {
                     sa_http_client_req_set_body_v2(ureq, bptr, blen);
                 };
+            } else {
+                // segment AG: a bad chunk size or an
+                // over-limit body answers 400/413 here
+                // (nginx parity); never proxy an empty
+                // body in its place
+                if grc == 3 {
+                    ar.body_err = 413;
+                } else {
+                    ar.body_err = 400;
+                };
+                sa_http_client_req_free(ureq);
+                sa_http_client_free(client);
+                return;
             };
         };
     };
@@ -549,13 +918,80 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
         sc.num.value = 0;
         let hv: ptr = PTR_NULL();
         let hl: u64 = 0;
+        let have_clh: bool = false;
         if sa_http_client_resp_get_header(uresp, STR_PTR("content-length"), STR_LEN("content-length"), &hv, &hl) == 0 {
-            parse_u64_bytes(hv, hl, &sc.num);
+            if parse_u64_bytes(hv, hl, &sc.num) {
+                have_clh = true;
+            };
+        };
+        let head_clh: u64 = sc.num.value;
+        if ar.status == 304 || ar.status == 204 {
+            if !have_clh {
+                head_clh = head_clh - 1;
+            };
         };
         let sresp: ptr = PTR_NULL();
         if sa_http_server_resp_new_v2(req, ar.status as u16, &sresp) == 0 {
-            proxy_relay_headers(uresp, sresp, false);
-            sa_http_server_resp_send_head_v2(sresp, sc.num.value, 5000);
+            let px63: u64 = 1;
+            px63 = px63 << 63;
+            sa_http_server_resp_stream_setlen_v2(sresp, px63);
+            proxy_relay_headers(req, pc, slot, route_idx, server_port, uresp, sresp, false, chunk_bp, sc);
+            sa_http_server_resp_send_head_v2(sresp, head_clh, 5000);
+            sa_http_server_resp_free_v2(sresp);
+        };
+        ar.body_bytes = 0;
+    } else if ar.status == 204 || ar.status == 304 {
+        // Segment AG: no-body statuses relay head-only with
+        // the upstream headers. Framing per nginx (priced
+        // against real nginx): 204 and 304 relay the
+        // upstream Content-Type and Content-Length when
+        // declared (the -1 sentinel declares none). 205 is
+        // not a no-body status for nginx proxy: its body
+        // relays through the stream path below.
+        sc.num.value = 0;
+        let hv3: ptr = PTR_NULL();
+        let hl3: u64 = 0;
+        let have_cl3: bool = false;
+        if sa_http_client_resp_get_header(uresp, STR_PTR("content-length"), STR_LEN("content-length"), &hv3, &hl3) == 0 {
+            if parse_u64_bytes(hv3, hl3, &sc.num) {
+                have_cl3 = true;
+            };
+        };
+        let head_cl: u64 = 0;
+        if ar.status == 304 || ar.status == 204 {
+            if have_cl3 {
+                head_cl = sc.num.value;
+            } else {
+                head_cl = head_cl - 1;
+            };
+        };
+        let sresp: ptr = PTR_NULL();
+        if sa_http_server_resp_new_v2(req, ar.status as u16, &sresp) == 0 {
+            // pxord mark (setlen bit63): relay heads keep
+            // upstream header order (nginx parity)
+            let px63: u64 = 1;
+            px63 = px63 << 63;
+            sa_http_server_resp_stream_setlen_v2(sresp, px63);
+            proxy_relay_headers(req, pc, slot, route_idx, server_port, uresp, sresp, false, chunk_bp, sc);
+            sa_http_server_resp_send_head_v2(sresp, head_cl, 5000);
+            sa_http_server_resp_free_v2(sresp);
+        };
+        ar.body_bytes = 0;
+    } else if ar.status == 205 && sa_http_client_resp_body_len(uresp) == 0 && sa_http_client_resp_get_header(uresp, STR_PTR("content-length"), STR_LEN("content-length"), &sc.hv, &sc.hl) != 0 && sa_http_client_resp_get_header(uresp, STR_PTR("transfer-encoding"), STR_LEN("transfer-encoding"), &sc.hv, &sc.hl) != 0 {
+        // Segment AG: a 205 whose upstream body is empty
+        // and close-delimited (no length, no chunked)
+        // answers head-only with Content-Length 0 and no
+        // Content-Type (priced against real nginx); every
+        // other 205 relays its body through the stream
+        // path below.
+        let sresp: ptr = PTR_NULL();
+        if sa_http_server_resp_new_v2(req, ar.status as u16, &sresp) == 0 {
+            let px63: u64 = 1;
+            px63 = px63 << 63;
+            sa_http_server_resp_stream_setlen_v2(sresp, px63);
+            proxy_relay_headers(req, pc, slot, route_idx, server_port, uresp, sresp, false, chunk_bp, sc);
+            relay_add(sresp, false, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR(""), 0);
+            sa_http_server_resp_send_head_v2(sresp, 0, 5000);
             sa_http_server_resp_free_v2(sresp);
         };
         ar.body_bytes = 0;
@@ -564,7 +1000,7 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
         if sa_http_server_resp_stream_new_v2(req, ar.status as u16, &sresp) != 0 {
             ar.body_bytes = 0;
         } else {
-            proxy_relay_headers(uresp, sresp, true);
+            proxy_relay_headers(req, pc, slot, route_idx, server_port, uresp, sresp, true, chunk_bp, sc);
             // Segment AB: when the upstream declared a
             // content-length, frame the relay by it (nginx
             // proxy parity) instead of chunked.
@@ -572,11 +1008,18 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
             let hv2: ptr = PTR_NULL();
             let hl2: u64 = 0;
             let have_cl: bool = false;
+            let px63: u64 = 1;
+            px63 = px63 << 63;
+            let px62: u64 = 1;
+            px62 = px62 << 62;
             if sa_http_client_resp_get_header(uresp, STR_PTR("content-length"), STR_LEN("content-length"), &hv2, &hl2) == 0 {
                 if parse_u64_bytes(hv2, hl2, &sc.num) {
                     have_cl = true;
-                    sa_http_server_resp_stream_setlen_v2(sresp, sc.num.value);
+                    sa_http_server_resp_stream_setlen_v2(sresp, sc.num.value + px63 + px62);
                 };
+            };
+            if !have_cl {
+                sa_http_server_resp_stream_setlen_v2(sresp, px63);
             };
             // Segment AF: an upstream body that ended early
             // (timeout/reset mid-body) relays like nginx: with
@@ -589,7 +1032,13 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
             let inc_code: u32 = sa_http_client_resp_incomplete_v2(uresp);
             let incomplete: bool = inc_code != 0;
             if ar.status == 0 {
-                sa_http_server_resp_stream_setlen_v2(sresp, sa_http_client_resp_body_len(uresp));
+                sa_http_server_resp_stream_setlen_v2(sresp, sa_http_client_resp_body_len(uresp) + px63 + px62);
+            };
+            // Segment AG: a 1xx upstream response relays its
+            // buffered remainder raw and closes (nginx
+            // passthrough of an unsolicited 100).
+            if ar.status >= 100 && ar.status < 200 {
+                sa_http_server_resp_stream_setlen_v2(sresp, sa_http_client_resp_body_len(uresp) + px63 + px62);
             };
             let rd: ptr = PTR_NULL();
             let total: u64 = 0;
@@ -635,7 +1084,7 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
 // --- entry point, called from the server core ---
 
 fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
-               route_idx: i32,
+               route_idx: i32, server_port: u64,
                method_ptr: ptr, method_len: u64,
                raw_ptr: ptr, raw_len: u64,
                query_ptr: ptr, query_len: u64,
@@ -646,6 +1095,7 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
     // ProxyResult return materialized per proxied request.
     res.status = 0;
     res.body_bytes = 0;
+    ar.body_err = 0;
     let pool_idx: u64 = pc.route_pools[route_idx as u64];
     let code: u8 = proxy_method_code(method_ptr, method_len);
     if code == 0 {
@@ -696,7 +1146,12 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
         if tmo == 0 {
             tmo = 3000;
         };
-        proxy_attempt(req, pc, slot, code, target_ptr, tbuf.len, peer_ptr, peer_len, peer_known, tmo, chunk_bp, sc, ar);
+        proxy_attempt(req, pc, slot, route_idx as u64, server_port, code, target_ptr, tbuf.len, peer_ptr, peer_len, peer_known, tmo, chunk_bp, sc, ar);
+        if ar.body_err != 0 {
+            res.status = ar.body_err;
+            res.body_bytes = proxy_send_err(req, ar.body_err as u16, code == 5);
+            return;
+        };
         if ar.relayed {
             res.status = ar.status;
             res.body_bytes = ar.body_bytes;

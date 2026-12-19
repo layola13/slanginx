@@ -1291,7 +1291,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             q_len = 0;
         };
         let remote_ptr: ptr = PTR_BYTE_ADD(&o.remote, 0);
-        proxy_serve(req, pc, dz, route_idx,
+        proxy_serve(req, pc, dz, route_idx, s.port,
                     m_ptr, m_len, p_ptr, p_len,
                     q_ptr, q_len,
                     norm_ptr, o.resbuf.len,
@@ -1582,7 +1582,9 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             };
             sa_http_server_resp_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
             sa_http_server_resp_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
-            sa_http_server_resp_send_head_v2(resp, 0, 5000);
+            let no_cl: u64 = 0;
+            no_cl = no_cl - 1;
+            sa_http_server_resp_send_head_v2(resp, no_cl, 5000);
             sa_http_server_resp_free_v2(resp);
             o.body_bytes = 0;
             return;
@@ -2151,7 +2153,7 @@ fn conn_slot_new(idx: u64) -> *ConnSlot {
             tbuf: TextBuf { bytes: [0u8; 8320], len: 0 },
             px: proxy_scratch_new(),
             pres: ProxyResult { status: 0, body_bytes: 0 },
-            pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
+            pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0, body_err: 0 },
             chunk: [0u8; 4096], etag: [0u8; 48], etag_len: 0, lm: [0u8; 32], lm_len: 0,
             rng_s0: 0, rng_e0: 0, rng_count: 0, rng_total: 0, rng_written: 0, bnd_ctr: 0, bnd: [0u8; 20], ctbuf: [0u8; 64], ct_len: 0,
         },
@@ -2705,7 +2707,7 @@ fn worker_state_new(idx: u64) -> *WorkerState {
             tbuf: TextBuf { bytes: [0u8; 8320], len: 0 },
             px: proxy_scratch_new(),
             pres: ProxyResult { status: 0, body_bytes: 0 },
-            pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0 },
+            pattempt: AttemptResult { relayed: false, net_status: 0, status: 0, body_bytes: 0, body_err: 0 },
             chunk: [0u8; 4096], etag: [0u8; 48], etag_len: 0, lm: [0u8; 32], lm_len: 0,
             rng_s0: 0, rng_e0: 0, rng_count: 0, rng_total: 0, rng_written: 0, bnd_ctr: 0, bnd: [0u8; 20], ctbuf: [0u8; 64], ct_len: 0,
         },
