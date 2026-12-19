@@ -264,7 +264,7 @@ curl -s -I --path-as-is $B/api/hello > /tmp/r4_head.hdr
 grep -qi "^content-length: 22" /tmp/r4_head.hdr && ok "proxy HEAD: upstream content-length preserved (G1 relay)" || bad "proxy HEAD content-length: $(grep -i '^content-length' /tmp/r4_head.hdr)"
 
 got=$(curl -s --path-as-is -o /tmp/r4_dead -w "%{http_code}" $B/dead/anything)
-[ "$got" = 502 ] && grep -q "bad gateway" /tmp/r4_dead && ok "proxy dead upstream -> explicit 502 bad gateway" || bad "proxy dead ($got): $(cat /tmp/r4_dead)"
+[ "$got" = 502 ] && grep -q "502 Bad Gateway" /tmp/r4_dead && ok "proxy dead upstream -> explicit 502 bad gateway" || bad "proxy dead ($got): $(cat /tmp/r4_dead)"
 
 curl -s --path-as-is -o /tmp/r4_status1 $B/__slanginx/status
 grep -q "^slanginx status" /tmp/r4_status1 && ok "status route answers" || bad "status route: $(cat /tmp/r4_status1)"
