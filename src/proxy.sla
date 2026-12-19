@@ -132,20 +132,71 @@ fn tb_push_dec(t: &TextBuf, v: u64, dec: &DecText) {
     }
 }
 
-// Small fixed-body sender (same shape as main.sla's send_simple;
-// duplicated so this module does not depend on the entry unit).
-fn proxy_send_simple(req: ptr, status: u16, body: ptr, body_len: u64) -> u64 {
+// nginx error-page sender for proxy-path errors (segment AB;
+// duplicated from main.sla's err_page so this module does not
+// depend on the entry unit). HEAD keeps the would-be
+// content-length with zero body bytes on the wire.
+struct ProxyErrPage { bytes: [u8; 256], len: u64 }
+
+fn pep_puts(p: &ProxyErrPage, lit: ptr, lit_len: u64) {
+    let i: u64 = 0;
+    while i < lit_len {
+        p.bytes[p.len] = PTR_BYTE_AT(lit, i);
+        p.len = p.len + 1;
+        i = i + 1;
+    }
+}
+
+fn pep_crlf(p: &ProxyErrPage) {
+    p.bytes[p.len] = 13;
+    p.len = p.len + 1;
+    p.bytes[p.len] = 10;
+    p.len = p.len + 1;
+}
+
+fn pep_title(p: &ProxyErrPage, status: u16) {
+    if status == 405 { pep_puts(p, STR_PTR("405 Not Allowed"), STR_LEN("405 Not Allowed")); return; };
+    if status == 502 { pep_puts(p, STR_PTR("502 Bad Gateway"), STR_LEN("502 Bad Gateway")); return; };
+    if status == 504 { pep_puts(p, STR_PTR("504 Gateway Time-out"), STR_LEN("504 Gateway Time-out")); return; };
+    pep_puts(p, STR_PTR("500 Internal Server Error"), STR_LEN("500 Internal Server Error"));
+}
+
+fn proxy_send_err(req: ptr, status: u16, is_head: bool) -> u64 {
+    let p: ProxyErrPage = ProxyErrPage { bytes: [0u8; 256], len: 0 };
+    pep_puts(&p, STR_PTR("<html>"), STR_LEN("<html>"));
+    pep_crlf(&p);
+    pep_puts(&p, STR_PTR("<head><title>"), STR_LEN("<head><title>"));
+    pep_title(&p, status);
+    pep_puts(&p, STR_PTR("</title></head>"), STR_LEN("</title></head>"));
+    pep_crlf(&p);
+    pep_puts(&p, STR_PTR("<body>"), STR_LEN("<body>"));
+    pep_crlf(&p);
+    pep_puts(&p, STR_PTR("<center><h1>"), STR_LEN("<center><h1>"));
+    pep_title(&p, status);
+    pep_puts(&p, STR_PTR("</h1></center>"), STR_LEN("</h1></center>"));
+    pep_crlf(&p);
+    pep_puts(&p, STR_PTR("<hr><center>nginx/1.24.0 (Ubuntu)</center>"), STR_LEN("<hr><center>nginx/1.24.0 (Ubuntu)</center>"));
+    pep_crlf(&p);
+    pep_puts(&p, STR_PTR("</body>"), STR_LEN("</body>"));
+    pep_crlf(&p);
+    pep_puts(&p, STR_PTR("</html>"), STR_LEN("</html>"));
+    pep_crlf(&p);
     let resp: ptr = PTR_NULL();
     if sa_http_server_resp_new_v2(req, status, &resp) != 0 {
         return 0;
     };
-    sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/plain"), STR_LEN("text/plain"));
-    if sa_http_server_resp_send_v2(resp, body, body_len, 5000) != 0 {
+    sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), STR_PTR("text/html"), STR_LEN("text/html"));
+    if is_head {
+        sa_http_server_resp_send_head_v2(resp, p.len, 5000);
+        sa_http_server_resp_free_v2(resp);
+        return 0;
+    };
+    if sa_http_server_resp_send_v2(resp, PTR_BYTE_ADD(&p.bytes, 0), p.len, 5000) != 0 {
         sa_http_server_resp_free_v2(resp);
         return 0;
     };
     sa_http_server_resp_free_v2(resp);
-    return body_len;
+    return p.len;
 }
 
 // HTTP client method codes (sa_http_client methodFromCode):
@@ -484,7 +535,7 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
     let code: u8 = proxy_method_code(method_ptr, method_len);
     if code == 0 {
         res.status = 405;
-        res.body_bytes = proxy_send_simple(req, 405, STR_PTR("method not allowed\n"), STR_LEN("method not allowed\n"));
+        res.body_bytes = proxy_send_err(req, 405, false);
         return;
     };
     // Forward target: "/" + normalized path, plus "?" + the raw
@@ -523,10 +574,10 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
     stats_incr(pc, dz, pool_idx, STR_PTR("errors"), STR_LEN("errors"), now, sc);
     if last_status == 3 {
         res.status = 504;
-        res.body_bytes = proxy_send_simple(req, 504, STR_PTR("gateway timeout\n"), STR_LEN("gateway timeout\n"));
+        res.body_bytes = proxy_send_err(req, 504, code == 5);
         return;
     };
     res.status = 502;
-    res.body_bytes = proxy_send_simple(req, 502, STR_PTR("bad gateway\n"), STR_LEN("bad gateway\n"));
+    res.body_bytes = proxy_send_err(req, 502, code == 5);
     return;
 }
