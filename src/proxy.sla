@@ -528,7 +528,16 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
         return;
     };
     ar.status = sa_http_client_resp_status(uresp) as u32;
-    if method_code == 5 {
+    if method_code == 5 && ar.status == 0 {
+        // Segment AF: HEAD against a raw (HTTP/0.9) upstream
+        // closes with no bytes at all (nginx parity).
+        let zresp: ptr = PTR_NULL();
+        if sa_http_server_resp_new_v2(req, 0, &zresp) == 0 {
+            sa_http_server_resp_send_head_v2(zresp, 0, 5000);
+            sa_http_server_resp_free_v2(zresp);
+        };
+        ar.body_bytes = 0;
+    } else if method_code == 5 {
         // HEAD relay: the response object answers a real HEAD
         // (its body is empty by construction); preserve the
         // upstream content-length via the G1 head shape and no
@@ -562,14 +571,31 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
             sc.num.value = 0;
             let hv2: ptr = PTR_NULL();
             let hl2: u64 = 0;
+            let have_cl: bool = false;
             if sa_http_client_resp_get_header(uresp, STR_PTR("content-length"), STR_LEN("content-length"), &hv2, &hl2) == 0 {
                 if parse_u64_bytes(hv2, hl2, &sc.num) {
+                    have_cl = true;
                     sa_http_server_resp_stream_setlen_v2(sresp, sc.num.value);
                 };
             };
+            // Segment AF: an upstream body that ended early
+            // (timeout/reset mid-body) relays like nginx: with
+            // a declared length the client gets the head only
+            // and a close (the buffered partial is discarded);
+            // a partial chunked body relays its decoded prefix
+            // and closes without the terminator. Status 0 is
+            // the raw HTTP/0.9 passthrough: the whole upstream
+            // byte stream is the body under a raw head.
+            let inc_code: u32 = sa_http_client_resp_incomplete_v2(uresp);
+            let incomplete: bool = inc_code != 0;
+            if ar.status == 0 {
+                sa_http_server_resp_stream_setlen_v2(sresp, sa_http_client_resp_body_len(uresp));
+            };
             let rd: ptr = PTR_NULL();
             let total: u64 = 0;
-            if sa_http_client_resp_body_reader(uresp, &rd) == 0 {
+            if inc_code == 1 && have_cl && ar.status != 0 {
+                // head only: skip the body relay entirely
+            } else if sa_http_client_resp_body_reader(uresp, &rd) == 0 {
                 // Relay staging is the caller's per-slot chunk
                 // scratch (knife1: a per-response [u8; 4096]
                 // local paid a full-size refill per relay).
@@ -590,6 +616,9 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
                     };
                 }
                 sa_http_client_body_reader_free(rd);
+            };
+            if incomplete && !have_cl && ar.status != 0 {
+                sa_http_server_resp_stream_abort_v2(sresp);
             };
             sa_http_server_resp_stream_end_v2(sresp, 5000);
             sa_http_server_resp_stream_free_v2(sresp);
