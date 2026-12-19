@@ -43,7 +43,8 @@
 //     observability, and the dict itself is unit-tested.
 //
 // One client is created per proxied request (no connection
-// pooling in M1); per-attempt timeout is 3000 ms.
+// pooling in M1); per-attempt timeout is the route's
+// timeout_ms, defaulting to 3000 ms.
 
 @import "sa_std/http_server.sai"
 @import "sa_std/http_client.sai"
@@ -467,6 +468,7 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
                  method_code: u8,
                  target: ptr, target_len: u64,
                  peer: ptr, peer_len: u64, peer_known: bool,
+                 timeout_ms: u64,
                  chunk_bp: ptr, sc: &ProxyScratch, ar: &AttemptResult) {
     // ar is the caller's scratch (Outcome.pattempt): the
     // by-value AttemptResult return materialized per attempt.
@@ -516,7 +518,7 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
             };
         };
     };
-    sa_http_client_req_set_timeout_v2(ureq, 3000);
+    sa_http_client_req_set_timeout_v2(ureq, timeout_ms as u32);
     let uresp: ptr = PTR_NULL();
     let st: u32 = sa_http_client_req_send_v2(ureq, &uresp);
     if st != 0 {
@@ -625,16 +627,31 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
     // Forward target: "/" + normalized path, plus "?" + the raw
     // query string when the request carried one (G4: the query
     // is forwarded byte-exact, never decoded or re-encoded, and
-    // no "?" is added when it is absent). The route prefix is
-    // NOT stripped (proxy_pass without a URI part).
+    // no "?" is added when it is absent). When the route
+    // declares a uri (proxy_pass with a URI part), the matched
+    // prefix is stripped and the uri prepended (nginx
+    // semantics); without one the full path is forwarded.
     // raw_ptr/raw_len (the undecoded path) stay in the signature
     // for the access path's symmetry.
     // The target builder is the caller's per-slot tbuf scratch
     // (knife1: a per-request TextBuf literal paid a 1600-byte
     // refill on every proxied request). Only its length resets.
     tbuf.len = 0;
-    tb_push_byte(tbuf, 47);
-    tb_push(tbuf, norm_ptr, norm_len);
+    if pc.route_has_uri[route_idx as u64] == 1 {
+        let ulen: u64 = pc.route_uri_lens[route_idx as u64];
+        let uj: u64 = 0;
+        while uj < ulen {
+            tb_push_byte(tbuf, pc.route_uris[route_idx as u64 * 128 + uj]);
+            uj = uj + 1;
+        }
+        let plen: u64 = pc.route_prefix_lens[route_idx as u64];
+        if norm_len > plen {
+            tb_push(tbuf, PTR_BYTE_ADD(norm_ptr, plen), norm_len - plen);
+        };
+    } else {
+        tb_push_byte(tbuf, 47);
+        tb_push(tbuf, norm_ptr, norm_len);
+    };
     if query_len > 0 {
         tb_push_byte(tbuf, 63);
         tb_push(tbuf, query_ptr, query_len);
@@ -646,7 +663,11 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
     let attempt: u64 = 0;
     while attempt < server_count {
         let slot: u64 = proxyconf_pool_pick(pc, pool_idx);
-        proxy_attempt(req, pc, slot, code, target_ptr, tbuf.len, peer_ptr, peer_len, peer_known, chunk_bp, sc, ar);
+        let tmo: u64 = pc.route_timeouts[route_idx as u64];
+        if tmo == 0 {
+            tmo = 3000;
+        };
+        proxy_attempt(req, pc, slot, code, target_ptr, tbuf.len, peer_ptr, peer_len, peer_known, tmo, chunk_bp, sc, ar);
         if ar.relayed {
             res.status = ar.status;
             res.body_bytes = ar.body_bytes;

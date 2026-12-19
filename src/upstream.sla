@@ -63,6 +63,15 @@ struct ProxyConfig {
     route_prefixes: [u8; 1024],
     route_prefix_lens: [u64; 8],
     route_pools: [u64; 8],
+    // Optional proxy_pass URI part (nginx semantics): when a
+    // route declares uri, the matched prefix is stripped and
+    // the URI prepended; absent, the full path is forwarded.
+    route_uris: [u8; 1024],
+    route_uri_lens: [u64; 8],
+    route_has_uri: [u64; 8],
+    // Optional per-route upstream timeout (proxy_read_timeout
+    // analogue); 0 means the 3000 ms default.
+    route_timeouts: [u64; 8],
     route_count: u64,
 }
 
@@ -88,7 +97,10 @@ fn proxyconf_new() -> ProxyConfig {
         srv_hosts: [0u8; 1024], srv_host_lens: [0u64; 16],
         srv_ports: [0u16; 16],
         route_prefixes: [0u8; 1024], route_prefix_lens: [0u64; 8],
-        route_pools: [0u64; 8], route_count: 0,
+        route_pools: [0u64; 8],
+        route_uris: [0u8; 1024], route_uri_lens: [0u64; 8],
+        route_has_uri: [0u64; 8], route_timeouts: [0u64; 8],
+        route_count: 0,
     };
 }
 
@@ -367,6 +379,55 @@ fn proxyconf_fill(pc: &ProxyConfig, doc: u64) -> i32 {
                     return 3;
                 };
                 pc.route_pools[r] = pool_idx as u64;
+                // uri (optional string): proxy_pass URI part.
+                // Stored verbatim (a leading '/' is kept; the
+                // target builder emits it as-is).
+                let rpath = PathText { bytes: [0u8; 64], len: 0 };
+                path_push(&rpath, STR_PTR("route."), STR_LEN("route."));
+                path_push(&rpath, dptr, 1);
+                path_push(&rpath, STR_PTR(".uri"), STR_LEN(".uri"));
+                let rpp: ptr = PTR_BYTE_ADD(&rpath.bytes, 0);
+                let rkind: u32 = 0;
+                if sa_toml_kind(doc, rpp, rpath.len, &rkind) == 0 {
+                    if rkind != SA_TOML_KIND_STRING {
+                        return 3;
+                    };
+                    let rv: ptr = PTR_NULL();
+                    let rl: u64 = 0;
+                    if sa_toml_get_string(doc, rpp, rpath.len, &rv, &rl) != 0 {
+                        return 3;
+                    };
+                    if rl > PROXY_PREFIX_MAX {
+                        return 3;
+                    };
+                    let k: u64 = 0;
+                    while k < rl {
+                        pc.route_uris[r * 128 + k] = PTR_BYTE_AT(rv, k);
+                        k = k + 1;
+                    }
+                    pc.route_uri_lens[r] = rl;
+                    pc.route_has_uri[r] = 1;
+                };
+                // timeout_ms (optional positive integer).
+                let tpath = PathText { bytes: [0u8; 64], len: 0 };
+                path_push(&tpath, STR_PTR("route."), STR_LEN("route."));
+                path_push(&tpath, dptr, 1);
+                path_push(&tpath, STR_PTR(".timeout_ms"), STR_LEN(".timeout_ms"));
+                let tpp: ptr = PTR_BYTE_ADD(&tpath.bytes, 0);
+                let tkind: u32 = 0;
+                if sa_toml_kind(doc, tpp, tpath.len, &tkind) == 0 {
+                    if tkind != SA_TOML_KIND_INTEGER {
+                        return 3;
+                    };
+                    let tv: i64 = 0;
+                    if sa_toml_get_i64(doc, tpp, tpath.len, &tv) != 0 {
+                        return 3;
+                    };
+                    if tv < 1 {
+                        return 3;
+                    };
+                    pc.route_timeouts[r] = tv as u64;
+                };
                 pc.route_count = r + 1;
                 r = r + 1;
             };
@@ -377,13 +438,18 @@ fn proxyconf_fill(pc: &ProxyConfig, doc: u64) -> i32 {
 
 // Longest-prefix route match over the normalized path.
 // Returns the route index, or -1 when no route matches.
-fn proxyconf_route_match(pc: &ProxyConfig, norm: ptr, norm_len: u64) -> i32 {
+// The normalized path carries no trailing slash, so a route
+// prefix ending in '/' also matches the exact slash form
+// (norm == prefix minus the slash, request ended with '/'):
+// nginx location /p2/ matches the URI /p2/.
+fn proxyconf_route_match(pc: &ProxyConfig, norm: ptr, norm_len: u64, ended_slash: bool) -> i32 {
     let best: i32 = -1;
     let best_len: u64 = 0;
     let i: u64 = 0;
     while i < pc.route_count {
         let plen: u64 = pc.route_prefix_lens[i];
-        if plen <= norm_len {
+        let exact_slash: bool = ended_slash && plen == norm_len + 1 && plen > 0 && pc.route_prefixes[i * 128 + plen - 1] == 47;
+        if plen <= norm_len || exact_slash {
             let better: bool = false;
             if best < 0 {
                 better = true;
@@ -393,9 +459,13 @@ fn proxyconf_route_match(pc: &ProxyConfig, norm: ptr, norm_len: u64) -> i32 {
                 };
             };
             if better {
+                let cmp_len: u64 = plen;
+                if exact_slash {
+                    cmp_len = norm_len;
+                };
                 let same: bool = true;
                 let j: u64 = 0;
-                while j < plen {
+                while j < cmp_len {
                     if pc.route_prefixes[i * 128 + j] != PTR_BYTE_AT(norm, j) {
                         same = false;
                     };
@@ -410,6 +480,33 @@ fn proxyconf_route_match(pc: &ProxyConfig, norm: ptr, norm_len: u64) -> i32 {
         i = i + 1;
     }
     return best;
+}
+
+// Bare-form route match: the normalized path equals a route
+// prefix that ends in '/' minus that slash (request /p2 for
+// location /p2/). nginx answers such requests with a 301 to
+// the slash form when the location proxies. Returns the
+// route index, or -1.
+fn proxyconf_route_bare(pc: &ProxyConfig, norm: ptr, norm_len: u64) -> i32 {
+    let i: u64 = 0;
+    while i < pc.route_count {
+        let plen: u64 = pc.route_prefix_lens[i];
+        if plen == norm_len + 1 && plen > 0 && pc.route_prefixes[i * 128 + plen - 1] == 47 {
+            let same: bool = true;
+            let j: u64 = 0;
+            while j < norm_len {
+                if pc.route_prefixes[i * 128 + j] != PTR_BYTE_AT(norm, j) {
+                    same = false;
+                };
+                j = j + 1;
+            }
+            if same {
+                return i as i32;
+            };
+        };
+        i = i + 1;
+    }
+    return -1;
 }
 
 // Pure round-robin step (unit-tested).
