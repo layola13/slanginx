@@ -43,8 +43,7 @@
 //     observability, and the dict itself is unit-tested.
 //
 // One client is created per proxied request (no connection
-// pooling in M1); per-attempt timeout is the route's
-// timeout_ms, defaulting to 3000 ms.
+// pooling in M1); per-attempt timeout is 3000 ms.
 
 @import "sa_std/http_server.sai"
 @import "sa_std/http_client.sai"
@@ -327,82 +326,7 @@ fn forward_one_header(req: ptr, ureq: ptr, name: ptr, name_len: u64) {
     };
 }
 
-fn bytes_eq_ci_lit(p: ptr, n: u64, lit: ptr, lit_len: u64) -> bool {
-    if n != lit_len {
-        return false;
-    };
-    let i: u64 = 0;
-    while i < n {
-        let a: u8 = PTR_BYTE_AT(p, i);
-        let b: u8 = PTR_BYTE_AT(lit, i);
-        let la: u8 = a;
-        if a >= 65 {
-            if a <= 90 {
-                la = a + 32;
-            };
-        };
-        if la != b {
-            return false;
-        };
-        i = i + 1;
-    }
-    return true;
-}
-
-fn proxy_hop_by_hop(name: ptr, name_len: u64) -> bool {
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("connection"), STR_LEN("connection")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("keep-alive"), STR_LEN("keep-alive")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("proxy-connection"), STR_LEN("proxy-connection")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("te"), STR_LEN("te")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("trailer"), STR_LEN("trailer")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("transfer-encoding"), STR_LEN("transfer-encoding")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("upgrade"), STR_LEN("upgrade")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("host"), STR_LEN("host")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("content-length"), STR_LEN("content-length")) { return true; };
-    if bytes_eq_ci_lit(name, name_len, STR_PTR("expect"), STR_LEN("expect")) { return true; };
-    return false;
-}
-
 fn proxy_forward_headers(req: ptr, ureq: ptr, peer: ptr, peer_len: u64, peer_known: bool, sc: &ProxyScratch) {
-    // Segment AD (nginx default parity): pass client headers
-    // through verbatim except hop-by-hop, Host and framing
-    // headers; add nothing (a client X-Forwarded-For passes
-    // unchanged). Header enumeration needs the runtime
-    // header_at API; where it is unavailable (return 2 on
-    // the first call) fall back to the named whitelist with
-    // XFF extension.
-    let idx: u64 = 0;
-    let first: bool = true;
-    let walking: bool = true;
-    while walking {
-        let hn: ptr = PTR_NULL();
-        let hnl: u64 = 0;
-        let hv: ptr = PTR_NULL();
-        let hvl: u64 = 0;
-        let rc: u32 = sa_http_server_req_get_header_at_v2(req, idx, &hn, &hnl, &hv, &hvl);
-        if rc == 2 {
-            if first {
-                walking = false;
-                proxy_forward_headers_fallback(req, ureq, peer, peer_len, peer_known, sc);
-            } else {
-                walking = false;
-            };
-        } else {
-            if rc != 0 {
-                walking = false;
-            } else {
-                first = false;
-                if proxy_hop_by_hop(hn, hnl) {
-                } else {
-                    sa_http_client_req_add_header_v2(ureq, hn, hnl, hv, hvl);
-                };
-                idx = idx + 1;
-            };
-        };
-    }
-}
-
-fn proxy_forward_headers_fallback(req: ptr, ureq: ptr, peer: ptr, peer_len: u64, peer_known: bool, sc: &ProxyScratch) {
     forward_one_header(req, ureq, STR_PTR("accept"), STR_LEN("accept"));
     forward_one_header(req, ureq, STR_PTR("accept-language"), STR_LEN("accept-language"));
     forward_one_header(req, ureq, STR_PTR("accept-encoding"), STR_LEN("accept-encoding"));
@@ -411,6 +335,9 @@ fn proxy_forward_headers_fallback(req: ptr, ureq: ptr, peer: ptr, peer_len: u64,
     forward_one_header(req, ureq, STR_PTR("cookie"), STR_LEN("cookie"));
     forward_one_header(req, ureq, STR_PTR("referer"), STR_LEN("referer"));
     forward_one_header(req, ureq, STR_PTR("user-agent"), STR_LEN("user-agent"));
+    // x-forwarded-for: the client's own value (if any), extended
+    // with this hop's peer address. Built in the caller's scratch
+    // (see ProxyScratch); only its length resets on entry.
     sc.xff.len = 0;
     let old: ptr = PTR_NULL();
     let old_len: u64 = 0;
@@ -468,7 +395,6 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
                  method_code: u8,
                  target: ptr, target_len: u64,
                  peer: ptr, peer_len: u64, peer_known: bool,
-                 timeout_ms: u64,
                  chunk_bp: ptr, sc: &ProxyScratch, ar: &AttemptResult) {
     // ar is the caller's scratch (Outcome.pattempt): the
     // by-value AttemptResult return materialized per attempt.
@@ -505,7 +431,6 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
         ar.net_status = 5;
         return;
     };
-    sa_http_client_req_set_http10_v2(ureq);
     proxy_forward_headers(req, ureq, peer, peer_len, peer_known, sc);
     if method_code != 1 {
         if method_code != 5 {
@@ -518,7 +443,7 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
             };
         };
     };
-    sa_http_client_req_set_timeout_v2(ureq, timeout_ms as u32);
+    sa_http_client_req_set_timeout_v2(ureq, 3000);
     let uresp: ptr = PTR_NULL();
     let st: u32 = sa_http_client_req_send_v2(ureq, &uresp);
     if st != 0 {
@@ -556,17 +481,6 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
             ar.body_bytes = 0;
         } else {
             proxy_relay_headers(uresp, sresp, true);
-            // Segment AB: when the upstream declared a
-            // content-length, frame the relay by it (nginx
-            // proxy parity) instead of chunked.
-            sc.num.value = 0;
-            let hv2: ptr = PTR_NULL();
-            let hl2: u64 = 0;
-            if sa_http_client_resp_get_header(uresp, STR_PTR("content-length"), STR_LEN("content-length"), &hv2, &hl2) == 0 {
-                if parse_u64_bytes(hv2, hl2, &sc.num) {
-                    sa_http_server_resp_stream_setlen_v2(sresp, sc.num.value);
-                };
-            };
             let rd: ptr = PTR_NULL();
             let total: u64 = 0;
             if sa_http_client_resp_body_reader(uresp, &rd) == 0 {
@@ -627,31 +541,16 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
     // Forward target: "/" + normalized path, plus "?" + the raw
     // query string when the request carried one (G4: the query
     // is forwarded byte-exact, never decoded or re-encoded, and
-    // no "?" is added when it is absent). When the route
-    // declares a uri (proxy_pass with a URI part), the matched
-    // prefix is stripped and the uri prepended (nginx
-    // semantics); without one the full path is forwarded.
+    // no "?" is added when it is absent). The route prefix is
+    // NOT stripped (proxy_pass without a URI part).
     // raw_ptr/raw_len (the undecoded path) stay in the signature
     // for the access path's symmetry.
     // The target builder is the caller's per-slot tbuf scratch
     // (knife1: a per-request TextBuf literal paid a 1600-byte
     // refill on every proxied request). Only its length resets.
     tbuf.len = 0;
-    if pc.route_has_uri[route_idx as u64] == 1 {
-        let ulen: u64 = pc.route_uri_lens[route_idx as u64];
-        let uj: u64 = 0;
-        while uj < ulen {
-            tb_push_byte(tbuf, pc.route_uris[route_idx as u64 * 128 + uj]);
-            uj = uj + 1;
-        }
-        let plen: u64 = pc.route_prefix_lens[route_idx as u64];
-        if norm_len > plen {
-            tb_push(tbuf, PTR_BYTE_ADD(norm_ptr, plen), norm_len - plen);
-        };
-    } else {
-        tb_push_byte(tbuf, 47);
-        tb_push(tbuf, norm_ptr, norm_len);
-    };
+    tb_push_byte(tbuf, 47);
+    tb_push(tbuf, norm_ptr, norm_len);
     if query_len > 0 {
         tb_push_byte(tbuf, 63);
         tb_push(tbuf, query_ptr, query_len);
@@ -663,11 +562,7 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
     let attempt: u64 = 0;
     while attempt < server_count {
         let slot: u64 = proxyconf_pool_pick(pc, pool_idx);
-        let tmo: u64 = pc.route_timeouts[route_idx as u64];
-        if tmo == 0 {
-            tmo = 3000;
-        };
-        proxy_attempt(req, pc, slot, code, target_ptr, tbuf.len, peer_ptr, peer_len, peer_known, tmo, chunk_bp, sc, ar);
+        proxy_attempt(req, pc, slot, code, target_ptr, tbuf.len, peer_ptr, peer_len, peer_known, chunk_bp, sc, ar);
         if ar.relayed {
             res.status = ar.status;
             res.body_bytes = ar.body_bytes;
