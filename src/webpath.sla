@@ -169,6 +169,26 @@ fn webpath_resolve(raw: ptr, raw_len: u64, dec: &DecodedPath, out: &ResolvedPath
         if dec.bytes[dec.len - 1] == 47 {
             out.ended_with_slash = true;
         };
+        // A trailing dot segment ("/." or "/..") removes to a
+        // trailing slash under RFC 3986 dot-segment removal:
+        // /assets/. is the slash form (index serve), not the
+        // bare directory form (301). nginx parity, segment AC.
+        if dec.len >= 2 {
+            if dec.bytes[dec.len - 2] == 47 {
+                if dec.bytes[dec.len - 1] == 46 {
+                    out.ended_with_slash = true;
+                };
+            };
+        };
+        if dec.len >= 3 {
+            if dec.bytes[dec.len - 3] == 47 {
+                if dec.bytes[dec.len - 2] == 46 {
+                    if dec.bytes[dec.len - 1] == 46 {
+                        out.ended_with_slash = true;
+                    };
+                };
+            };
+        };
     };
     // 3. Dot-segment processing over the decoded path.
     out.len = 0;
