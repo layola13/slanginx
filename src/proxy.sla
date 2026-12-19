@@ -862,35 +862,38 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64, route_idx: u64,
     };
     sa_http_client_req_set_http10_v2(ureq);
     proxy_forward_headers(req, ureq, peer, peer_len, peer_known, sc);
-    if method_code != 1 {
-        if method_code != 5 {
-            let bptr: ptr = PTR_NULL();
-            let blen: u64 = 0;
-            let grc: u32 = sa_http_server_req_get_body(req, &bptr, &blen);
-            if grc == 0 {
-                if blen > 0 {
-                    sa_http_client_req_set_body_v2(ureq, bptr, blen);
-                };
-            } else {
-                // segment AG: a bad chunk size or an
-                // over-limit body answers 400/413 here
-                // (nginx parity); never proxy an empty
-                // body in its place. Segment AH: grc 4
-                // (body incomplete: idle timeout or EOF
-                // mid-body) closes with no response,
-                // like nginx; 499 is the silent sentinel
-                if grc == 3 {
-                    ar.body_err = 413;
-                } else if grc == 4 {
-                    ar.body_err = 499;
-                } else {
-                    ar.body_err = 400;
-                };
-                sa_http_client_req_free(ureq);
-                sa_http_client_free(client);
-                return;
-            };
+    // Segment AJ: GET and HEAD bodies fetch and forward
+    // like every other method (nginx parity, priced
+    // 2026-12-19 vs real nginx 1.24: a complete GET or
+    // HEAD body reaches the upstream, an incomplete one
+    // closes silently; the old method 1/5 exemption
+    // dropped complete bodies and proxied incomplete
+    // ones bodyless to a 200).
+    let bptr: ptr = PTR_NULL();
+    let blen: u64 = 0;
+    let grc: u32 = sa_http_server_req_get_body(req, &bptr, &blen);
+    if grc == 0 {
+        if blen > 0 {
+            sa_http_client_req_set_body_v2(ureq, bptr, blen);
         };
+    } else {
+        // segment AG: a bad chunk size or an
+        // over-limit body answers 400/413 here
+        // (nginx parity); never proxy an empty
+        // body in its place. Segment AH: grc 4
+        // (body incomplete: idle timeout or EOF
+        // mid-body) closes with no response,
+        // like nginx; 499 is the silent sentinel
+        if grc == 3 {
+            ar.body_err = 413;
+        } else if grc == 4 {
+            ar.body_err = 499;
+        } else {
+            ar.body_err = 400;
+        };
+        sa_http_client_req_free(ureq);
+        sa_http_client_free(client);
+        return;
     };
     sa_http_client_req_set_timeout_v2(ureq, timeout_ms as u32);
     // Segment AH: nginx proxy relays upstream bodies
