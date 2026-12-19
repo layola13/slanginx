@@ -875,9 +875,14 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64, route_idx: u64,
                 // segment AG: a bad chunk size or an
                 // over-limit body answers 400/413 here
                 // (nginx parity); never proxy an empty
-                // body in its place
+                // body in its place. Segment AH: grc 4
+                // (body incomplete: idle timeout or EOF
+                // mid-body) closes with no response,
+                // like nginx; 499 is the silent sentinel
                 if grc == 3 {
                     ar.body_err = 413;
+                } else if grc == 4 {
+                    ar.body_err = 499;
                 } else {
                     ar.body_err = 400;
                 };
@@ -888,6 +893,12 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64, route_idx: u64,
         };
     };
     sa_http_client_req_set_timeout_v2(ureq, timeout_ms as u32);
+    // Segment AH: nginx proxy relays upstream bodies
+    // past the client default 16MB response cap
+    // (buffered to a temp file); raise the per-request
+    // cap to the runtime response-buffer cap so bodies
+    // up to 32MB relay whole.
+    sa_http_client_req_set_max_response_bytes_v2(ureq, 33554432);
     let uresp: ptr = PTR_NULL();
     let st: u32 = sa_http_client_req_send_v2(ureq, &uresp);
     if st != 0 {
@@ -1147,6 +1158,13 @@ fn proxy_serve(req: ptr, pc: &ProxyConfig, dz: &DictZones,
             tmo = 3000;
         };
         proxy_attempt(req, pc, slot, route_idx as u64, server_port, code, target_ptr, tbuf.len, peer_ptr, peer_len, peer_known, tmo, chunk_bp, sc, ar);
+        if ar.body_err == 499 {
+            // segment AH: incomplete request body;
+            // close silently (no response bytes)
+            res.status = 499;
+            res.body_bytes = 0;
+            return;
+        };
         if ar.body_err != 0 {
             res.status = ar.body_err;
             res.body_bytes = proxy_send_err(req, ar.body_err as u16, code == 5);
