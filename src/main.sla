@@ -1069,8 +1069,10 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
     o.resbuf.ended_with_slash = false;
     let rrc: i32 = webpath_resolve(p_ptr, p_len, &o.decbuf, &o.resbuf);
     if rrc == 1 {
-        o.status = 403;
-        o.body_bytes = send_simple_h(req, 403, STR_PTR("forbidden\n"), STR_LEN("forbidden\n"), is_head);
+        // Dot-segment escape above the root: nginx answers
+        // 400 (invalid URI), not 403. Segment AC.
+        o.status = 400;
+        o.body_bytes = send_simple_h(req, 400, STR_PTR("bad request\n"), STR_LEN("bad request\n"), is_head);
         return;
     };
     if rrc != 0 {

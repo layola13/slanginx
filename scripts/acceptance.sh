@@ -109,14 +109,14 @@ got=$(curl -s --path-as-is -o /dev/null -w "%{http_code}" $B/missing.txt)
 [ "$got" = 404 ] && ok "GET /missing.txt 404" || bad "GET /missing.txt ($got)"
 
 got=$(curl -s --path-as-is -o /tmp/r1_trav -w "%{http_code}" "$B/../slanginx.toml")
-[ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /../slanginx.toml blocked ($got)" || bad "traversal raw .. returned $got"
+[ "$got" = 400 ] || [ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /../slanginx.toml blocked ($got)" || bad "traversal raw .. returned $got"
 grep -q "server" /tmp/r1_trav && bad "traversal leaked config body" || true
 
 got=$(curl -s --path-as-is -o /dev/null -w "%{http_code}" "$B/%2e%2e/slanginx.toml")
-[ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /%2e%2e/slanginx.toml blocked ($got)" || bad "traversal %%2e returned $got"
+[ "$got" = 400 ] || [ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /%2e%2e/slanginx.toml blocked ($got)" || bad "traversal %%2e returned $got"
 
 got=$(curl -s --path-as-is -o /dev/null -w "%{http_code}" "$B/a/../../slanginx.toml")
-[ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /a/../../slanginx.toml blocked ($got)" || bad "traversal mid-path returned $got"
+[ "$got" = 400 ] || [ "$got" = 403 ] || [ "$got" = 404 ] && ok "GET /a/../../slanginx.toml blocked ($got)" || bad "traversal mid-path returned $got"
 
 got=$(curl -s --path-as-is -o /tmp/r1_secret -w "%{http_code}" $B/internal/secret.txt)
 [ "$got" = 403 ] && ok "GET /internal/secret.txt 403 (code-layer deny, file exists on disk)" || bad "GET /internal/secret.txt ($got)"
