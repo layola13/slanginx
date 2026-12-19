@@ -314,10 +314,8 @@ fn cond_digit(p: ptr, i: u64) -> i64 {
 }
 
 fn cond_imf_parse(p: ptr, n: u64, out: &i64) -> bool {
-    // IMF-fixdate: "Www, DD Mon YYYY HH:MM:SS GMT" (the
-    // trailing zone name is optional and unchecked, as
-    // nginx: GMT, UTC, or absent all parse)
-    if n < 25 { return false; };
+    // IMF-fixdate only: "Www, DD Mon YYYY HH:MM:SS GMT"
+    if n < 29 { return false; };
     if PTR_BYTE_AT(p, 3) != 44 { return false; };
     if PTR_BYTE_AT(p, 4) != 32 { return false; };
     if PTR_BYTE_AT(p, 7) != 32 { return false; };
@@ -325,6 +323,10 @@ fn cond_imf_parse(p: ptr, n: u64, out: &i64) -> bool {
     if PTR_BYTE_AT(p, 16) != 32 { return false; };
     if PTR_BYTE_AT(p, 19) != 58 { return false; };
     if PTR_BYTE_AT(p, 22) != 58 { return false; };
+    if PTR_BYTE_AT(p, 25) != 32 { return false; };
+    if PTR_BYTE_AT(p, 26) != 71 { return false; };
+    if PTR_BYTE_AT(p, 27) != 77 { return false; };
+    if PTR_BYTE_AT(p, 28) != 84 { return false; };
     let d1: i64 = cond_digit(p, 5);
     let d2: i64 = cond_digit(p, 6);
     let y1: i64 = cond_digit(p, 12);
@@ -475,39 +477,27 @@ fn cond_asctime_parse(p: ptr, n: u64, out: &i64) -> bool {
     let month: i64 = cond_month_at(p, 4);
     if month == 0 { return false; };
     if PTR_BYTE_AT(p, 7) != 32 { return false; };
-    // Day field: spaces then 1-2 digits (space-padded,
-    // zero-padded, or extra spaces, as nginx).
-    let di: u64 = 8;
-    while di < n {
-        if PTR_BYTE_AT(p, di) == 32 {
-            di = di + 1;
-        } else {
-            break;
-        };
-    }
+    let d1: i64 = cond_digit(p, 8);
+    let d2: i64 = cond_digit(p, 9);
     let day: i64 = 0;
-    let d1: i64 = cond_digit(p, di);
-    if d1 < 0 { return false; };
-    day = d1;
-    di = di + 1;
-    let d2: i64 = cond_digit(p, di);
-    if d2 >= 0 {
-        day = day * 10 + d2;
-        di = di + 1;
+    if PTR_BYTE_AT(p, 8) == 32 {
+        if d2 < 0 { return false; };
+        day = d2;
+    } else {
+        if d1 < 0 { return false; };
+        if d2 < 0 { return false; };
+        day = d1 * 10 + d2;
     };
     if day < 1 { return false; };
     if day > 31 { return false; };
-    if PTR_BYTE_AT(p, di) != 32 { return false; };
-    di = di + 1;
+    if PTR_BYTE_AT(p, 10) != 32 { return false; };
     let tod: i64 = 0;
-    if !cond_time_at(p, di, &tod) { return false; };
-    di = di + 8;
-    if PTR_BYTE_AT(p, di) != 32 { return false; };
-    di = di + 1;
-    let y1: i64 = cond_digit(p, di);
-    let y2: i64 = cond_digit(p, di + 1);
-    let y3: i64 = cond_digit(p, di + 2);
-    let y4: i64 = cond_digit(p, di + 3);
+    if !cond_time_at(p, 11, &tod) { return false; };
+    if PTR_BYTE_AT(p, 19) != 32 { return false; };
+    let y1: i64 = cond_digit(p, 20);
+    let y2: i64 = cond_digit(p, 21);
+    let y3: i64 = cond_digit(p, 22);
+    let y4: i64 = cond_digit(p, 23);
     if y1 < 0 { return false; };
     if y2 < 0 { return false; };
     if y3 < 0 { return false; };
