@@ -943,6 +943,8 @@ fn ep_title(p: &ErrPage, status: u16) {
     if status == 405 { ep_puts(p, STR_PTR("405 Not Allowed"), STR_LEN("405 Not Allowed")); return; };
     if status == 412 { ep_puts(p, STR_PTR("412 Precondition Failed"), STR_LEN("412 Precondition Failed")); return; };
     if status == 416 { ep_puts(p, STR_PTR("416 Requested Range Not Satisfiable"), STR_LEN("416 Requested Range Not Satisfiable")); return; };
+    if status == 502 { ep_puts(p, STR_PTR("502 Bad Gateway"), STR_LEN("502 Bad Gateway")); return; };
+    if status == 504 { ep_puts(p, STR_PTR("504 Gateway Time-out"), STR_LEN("504 Gateway Time-out")); return; };
     ep_puts(p, STR_PTR("500 Internal Server Error"), STR_LEN("500 Internal Server Error"));
 }
 

@@ -481,17 +481,6 @@ fn proxy_attempt(req: ptr, pc: &ProxyConfig, slot: u64,
             ar.body_bytes = 0;
         } else {
             proxy_relay_headers(uresp, sresp, true);
-            // Segment AB: when the upstream declared a
-            // content-length, frame the relay by it (nginx
-            // proxy parity) instead of chunked.
-            sc.num.value = 0;
-            let hv2: ptr = PTR_NULL();
-            let hl2: u64 = 0;
-            if sa_http_client_resp_get_header(uresp, STR_PTR("content-length"), STR_LEN("content-length"), &hv2, &hl2) == 0 {
-                if parse_u64_bytes(hv2, hl2, &sc.num) {
-                    sa_http_server_resp_stream_setlen_v2(sresp, sc.num.value);
-                };
-            };
             let rd: ptr = PTR_NULL();
             let total: u64 = 0;
             if sa_http_client_resp_body_reader(uresp, &rd) == 0 {
