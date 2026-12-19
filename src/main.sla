@@ -1799,49 +1799,30 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         return;
     };
     // --- GET multipart (segment V): parts are written
-    // through the stream face. Up to 16MB of body the
-    // response is buffered by the face and framed with the
-    // exact content-length nginx sends; past that the
-    // stream flushes per chunk (chunked framing, a
-    // registered wire difference for very large multipart
-    // bodies, where nginx still frames by length).
+    // through the stream face with the exact total length
+    // declared up front (segment AA), so the response is
+    // framed by Content-Length at any size, as nginx;
+    // buffered bytes flush raw past 1MB.
     if range_multi {
         o.status = 206;
         let flush_mode: bool = false;
-        if o.rng_total > 16777216 { flush_mode = true; };
         let resp: ptr = PTR_NULL();
         let ct_ptr: ptr = PTR_BYTE_ADD(&o.ctbuf, 0);
         let ct_len: u64 = o.ct_len;
-        if flush_mode {
-            if sa_http_server_resp_stream_new_v2(req, 206, &resp) != 0 {
-                sa_fs_file_close(fh);
-                o.status = 500;
-                o.body_bytes = 0;
-                return;
-            };
-            sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), ct_ptr, ct_len);
-            sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
-            if has_mtime {
-                let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
-                let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
-                sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
-                sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
-            };
-        } else {
-            if sa_http_server_resp_new_v2(req, 206, &resp) != 0 {
-                sa_fs_file_close(fh);
-                o.status = 500;
-                o.body_bytes = 0;
-                return;
-            };
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), ct_ptr, ct_len);
-            sa_http_server_resp_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
-            if has_mtime {
-                let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
-                let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
-                sa_http_server_resp_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
-                sa_http_server_resp_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
-            };
+        if sa_http_server_resp_stream_new_v2(req, 206, &resp) != 0 {
+            sa_fs_file_close(fh);
+            o.status = 500;
+            o.body_bytes = 0;
+            return;
+        };
+        sa_http_server_resp_stream_set_length_v2(resp, o.rng_total);
+        sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("content-type"), STR_LEN("content-type"), ct_ptr, ct_len);
+        sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("accept-ranges"), STR_LEN("accept-ranges"), STR_PTR("bytes"), STR_LEN("bytes"));
+        if has_mtime {
+            let etag_ptr: ptr = PTR_BYTE_ADD(&o.etag, 0);
+            let lm_ptr: ptr = PTR_BYTE_ADD(&o.lm, 0);
+            sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("etag"), STR_LEN("etag"), etag_ptr, o.etag_len);
+            sa_http_server_resp_stream_add_header_v2(resp, STR_PTR("last-modified"), STR_LEN("last-modified"), lm_ptr, o.lm_len);
         };
         o.rng_written = 0;
         let emit_rc: u32 = range_scan(rg_ptr, rg_len, file_len, mime_ptr, o.mimebuf.len,
@@ -1865,11 +1846,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
             o.rng_written = o.rng_written + o.tbuf.len;
         };
         sa_http_server_resp_stream_end_v2(resp, 5000);
-        if flush_mode {
-            sa_http_server_resp_stream_free_v2(resp);
-        } else {
-            sa_http_server_resp_free_v2(resp);
-        };
+        sa_http_server_resp_stream_free_v2(resp);
         sa_fs_file_close(fh);
         o.body_bytes = o.rng_written;
         return;
