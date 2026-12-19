@@ -379,6 +379,141 @@ fn cond_imf_parse(p: ptr, n: u64, out: &i64) -> bool {
     return true;
 }
 
+fn cond_month_at(p: ptr, i: u64) -> i64 {
+    let mname: ptr = STR_PTR("JanFebMarAprMayJunJulAugSepOctNovDec");
+    let month: i64 = 0;
+    let k: u64 = 0;
+    while k < 12 {
+        if PTR_BYTE_AT(p, i) == PTR_BYTE_AT(mname, k * 3) {
+            if PTR_BYTE_AT(p, i + 1) == PTR_BYTE_AT(mname, k * 3 + 1) {
+                if PTR_BYTE_AT(p, i + 2) == PTR_BYTE_AT(mname, k * 3 + 2) {
+                    month = (k + 1) as i64;
+                };
+            };
+        };
+        k = k + 1;
+    }
+    return month;
+}
+
+fn cond_time_at(p: ptr, i: u64, out: &i64) -> bool {
+    // "HH:MM:SS" at i; writes seconds-of-day
+    if PTR_BYTE_AT(p, i + 2) != 58 { return false; };
+    if PTR_BYTE_AT(p, i + 5) != 58 { return false; };
+    let h1: i64 = cond_digit(p, i);
+    let h2: i64 = cond_digit(p, i + 1);
+    let m1: i64 = cond_digit(p, i + 3);
+    let m2: i64 = cond_digit(p, i + 4);
+    let s1: i64 = cond_digit(p, i + 6);
+    let s2: i64 = cond_digit(p, i + 7);
+    if h1 < 0 { return false; };
+    if h2 < 0 { return false; };
+    if m1 < 0 { return false; };
+    if m2 < 0 { return false; };
+    if s1 < 0 { return false; };
+    if s2 < 0 { return false; };
+    let hh: i64 = h1 * 10 + h2;
+    let mm: i64 = m1 * 10 + m2;
+    let ss: i64 = s1 * 10 + s2;
+    if hh > 23 { return false; };
+    if mm > 59 { return false; };
+    if ss > 60 { return false; };
+    *out = hh * 3600 + mm * 60 + ss;
+    return true;
+}
+
+fn cond_rfc850_parse(p: ptr, n: u64, out: &i64) -> bool {
+    // RFC850: "Weekday, DD-Mon-YY HH:MM:SS GMT" (weekday full
+    // or abbreviated, GMT suffix optional, weekday name not
+    // cross-checked against the date, as nginx). Two-digit
+    // year window matches nginx: >= 70 is 19xx, else 20xx.
+    let comma: u64 = 0;
+    let i: u64 = 0;
+    while i < n {
+        if PTR_BYTE_AT(p, i) == 44 {
+            comma = i;
+            i = n;
+        } else {
+            i = i + 1;
+        };
+    }
+    if comma < 3 { return false; };
+    if comma + 16 > n { return false; };
+    if PTR_BYTE_AT(p, comma + 1) != 32 { return false; };
+    let d0: u64 = comma + 2;
+    if PTR_BYTE_AT(p, d0 + 2) != 45 { return false; };
+    if PTR_BYTE_AT(p, d0 + 6) != 45 { return false; };
+    if PTR_BYTE_AT(p, d0 + 9) != 32 { return false; };
+    let d1: i64 = cond_digit(p, d0);
+    let d2: i64 = cond_digit(p, d0 + 1);
+    let y1: i64 = cond_digit(p, d0 + 7);
+    let y2: i64 = cond_digit(p, d0 + 8);
+    if d1 < 0 { return false; };
+    if d2 < 0 { return false; };
+    if y1 < 0 { return false; };
+    if y2 < 0 { return false; };
+    let day: i64 = d1 * 10 + d2;
+    if day < 1 { return false; };
+    if day > 31 { return false; };
+    let month: i64 = cond_month_at(p, d0 + 3);
+    if month == 0 { return false; };
+    let yy: i64 = y1 * 10 + y2;
+    let year: i64 = yy + 2000;
+    if yy >= 70 {
+        year = yy + 1900;
+    };
+    let tod: i64 = 0;
+    if !cond_time_at(p, d0 + 10, &tod) { return false; };
+    *out = cond_days_from_civil(year, month, day) * 86400 + tod;
+    return true;
+}
+
+fn cond_asctime_parse(p: ptr, n: u64, out: &i64) -> bool {
+    // asctime: "Www Mon DD HH:MM:SS YYYY" (day space-padded
+    // or zero-padded; a trailing " GMT" is tolerated, as
+    // nginx; weekday name not cross-checked).
+    if n < 24 { return false; };
+    if PTR_BYTE_AT(p, 3) != 32 { return false; };
+    let month: i64 = cond_month_at(p, 4);
+    if month == 0 { return false; };
+    if PTR_BYTE_AT(p, 7) != 32 { return false; };
+    let d1: i64 = cond_digit(p, 8);
+    let d2: i64 = cond_digit(p, 9);
+    let day: i64 = 0;
+    if PTR_BYTE_AT(p, 8) == 32 {
+        if d2 < 0 { return false; };
+        day = d2;
+    } else {
+        if d1 < 0 { return false; };
+        if d2 < 0 { return false; };
+        day = d1 * 10 + d2;
+    };
+    if day < 1 { return false; };
+    if day > 31 { return false; };
+    if PTR_BYTE_AT(p, 10) != 32 { return false; };
+    let tod: i64 = 0;
+    if !cond_time_at(p, 11, &tod) { return false; };
+    if PTR_BYTE_AT(p, 19) != 32 { return false; };
+    let y1: i64 = cond_digit(p, 20);
+    let y2: i64 = cond_digit(p, 21);
+    let y3: i64 = cond_digit(p, 22);
+    let y4: i64 = cond_digit(p, 23);
+    if y1 < 0 { return false; };
+    if y2 < 0 { return false; };
+    if y3 < 0 { return false; };
+    if y4 < 0 { return false; };
+    let year: i64 = y1 * 1000 + y2 * 100 + y3 * 10 + y4;
+    *out = cond_days_from_civil(year, month, day) * 86400 + tod;
+    return true;
+}
+
+fn cond_http_date_parse(p: ptr, n: u64, out: &i64) -> bool {
+    if cond_imf_parse(p, n, out) { return true; };
+    if cond_rfc850_parse(p, n, out) { return true; };
+    if cond_asctime_parse(p, n, out) { return true; };
+    return false;
+}
+
 fn cond_etag_list_match(p: ptr, n: u64, o: &Outcome, weak: bool) -> bool {
     // comma-separated entity-tag list; "*" matches any current
     // representation (file exists here). Weak comparison strips
@@ -1376,7 +1511,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         if has_im == false {
             if sa_http_server_req_get_header(req, STR_PTR("if-unmodified-since"), STR_LEN("if-unmodified-since"), &ch_ptr, &ch_len) == 0 {
                 let iums: i64 = 0;
-                if cond_imf_parse(ch_ptr, ch_len, &iums) {
+                if cond_http_date_parse(ch_ptr, ch_len, &iums) {
                     if mtime > iums {
                         o.status = 412;
                         o.body_bytes = send_simple_h(req, 412, STR_PTR("precondition failed\n"), STR_LEN("precondition failed\n"), is_head);
@@ -1392,7 +1527,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
         } else {
             if sa_http_server_req_get_header(req, STR_PTR("if-modified-since"), STR_LEN("if-modified-since"), &ch_ptr, &ch_len) == 0 {
                 let ims: i64 = 0;
-                if cond_imf_parse(ch_ptr, ch_len, &ims) {
+                if cond_http_date_parse(ch_ptr, ch_len, &ims) {
                     // nginx parity (segment V differential
                     // against real nginx): If-Modified-Since
                     // answers 304 only when it exactly equals
@@ -1457,7 +1592,7 @@ fn handle_request(req: ptr, s: &Settings, pc: &ProxyConfig, dz: &DictZones, o: &
                         ir_match = cond_etag_list_match(ir_ptr, ir_len, o, false);
                     } else {
                         let irt: i64 = 0;
-                        if cond_imf_parse(ir_ptr, ir_len, &irt) {
+                        if cond_http_date_parse(ir_ptr, ir_len, &irt) {
                             if mtime <= irt { ir_match = true; };
                         };
                     };
